@@ -1,0 +1,1008 @@
+{
+  "overnightSorted": 38,
+  "mails": [
+    {
+      "id": "priya-thursday",
+      "account": "outlook",
+      "fromName": "Priya Shah",
+      "fromEmail": "priya.shah@northwind.example",
+      "initials": "PS",
+      "recipients": "To you and 3 others",
+      "day": 0,
+      "time": "09:41",
+      "subject": "Pipeline review moved to Thursday",
+      "snippet": "Can we push the Databricks walkthrough to 2pm? New invite coming.",
+      "body": [
+        "Hi Dan,",
+        "Leadership took the Wednesday slot. Can we push the Databricks walkthrough to Thursday at 2pm?",
+        "Thanks, Priya"
+      ],
+      "tag": "Reply needed",
+      "category": "needsReply",
+      "needsAction": "reply",
+      "priority": "urgent",
+      "isUnread": true,
+      "isPinned": false,
+      "hasAttachments": false,
+      "isVIP": true,
+      "summary": "Priya wants to move the Databricks walkthrough from Wednesday to Thursday at 2 PM. She needs a yes or a new time by end of day.",
+      "replies": [
+        "Thursday works",
+        "Suggest 3 PM"
+      ],
+      "drop": {
+        "order": 2,
+        "suggestion": "reply",
+        "summary": "Wants to move the Databricks walkthrough to Thursday at 2 PM and needs an answer today.",
+        "reason": "Draft ready: “Thursday at 2 works for me.”",
+        "draft": "Hi Priya,\n\nThursday at 2 works for me. See you then.\n\nDan"
+      },
+      "cc": "marcus.lee@northwind.example"
+    },
+    {
+      "id": "card-statement",
+      "account": "gmail",
+      "fromName": "Card Services",
+      "fromEmail": "statements@cardservices.example",
+      "initials": "CS",
+      "recipients": "To you",
+      "day": 0,
+      "time": "08:15",
+      "subject": "Your statement is ready",
+      "snippet": "Payment due Dec 18. Tap to view your December statement.",
+      "body": [
+        "Your December statement is ready to view.",
+        "Statement balance: $84.20\nMinimum payment: $25.00\nPayment due: December 18",
+        "Sign in to view your full statement or set up autopay."
+      ],
+      "tag": "Bill due",
+      "category": "bills",
+      "needsAction": "pay",
+      "priority": "high",
+      "isUnread": true,
+      "isPinned": false,
+      "hasAttachments": true,
+      "isVIP": false,
+      "summary": "December statement posted: $84.20 due December 18. Minimum payment is $25.",
+      "bill": {
+        "amount": "$84.20",
+        "due": "Dec 18"
+      },
+      "drop": {
+        "order": 3,
+        "suggestion": "snooze",
+        "summary": "December statement posted. Payment due December 18.",
+        "reason": "Bring it back Dec 15, three days before it’s due.",
+        "snoozeDays": 8
+      }
+    },
+    {
+      "id": "marcus-saturday",
+      "account": "gmail",
+      "fromName": "Marcus Lee",
+      "fromEmail": "marcus.lee@example.com",
+      "initials": "ML",
+      "recipients": "To you",
+      "day": -1,
+      "time": "18:22",
+      "subject": "Saturday plans?",
+      "snippet": "Thinking around 7 if you are free. Bringing the whole crew.",
+      "body": [
+        "Hey Dan,",
+        "Thinking around 7 on Saturday if you are free. Bringing the whole crew, so maybe somewhere with a big table?",
+        "Let me know,\nMarcus"
+      ],
+      "tag": "People",
+      "category": "people",
+      "needsAction": "none",
+      "priority": "normal",
+      "isUnread": true,
+      "isPinned": false,
+      "hasAttachments": false,
+      "isVIP": true,
+      "summary": "Marcus is asking if you’re free Saturday around 7. He’s bringing the whole crew.",
+      "replies": [
+        "I’m in",
+        "Can we do 8?"
+      ],
+      "drop": {
+        "order": 4,
+        "suggestion": "keep",
+        "summary": "Asking if you’re free Saturday around 7 with the whole crew.",
+        "reason": "A friend asking a question. Leave it in your inbox."
+      }
+    },
+    {
+      "id": "apple-receipt",
+      "account": "icloud",
+      "fromName": "Apple",
+      "fromEmail": "no_reply@email.apple.com",
+      "initials": "A",
+      "recipients": "To you",
+      "day": -1,
+      "time": "14:05",
+      "subject": "Your receipt from Apple",
+      "snippet": "iCloud+ with 200 GB storage, monthly renewal.",
+      "body": [
+        "Receipt",
+        "iCloud+ with 200 GB storage\nMonthly renewal: $2.99",
+        "Billed to the card on file. Manage subscriptions in Settings."
+      ],
+      "tag": "Receipt",
+      "category": "receipts",
+      "needsAction": "none",
+      "priority": "low",
+      "isUnread": true,
+      "isPinned": false,
+      "hasAttachments": false,
+      "isVIP": false,
+      "summary": "Monthly iCloud+ 200 GB renewal for $2.99."
+    },
+    {
+      "id": "docusign-agreement",
+      "account": "outlook",
+      "fromName": "DocuSign",
+      "fromEmail": "dse@docusign.example",
+      "initials": "DS",
+      "recipients": "To you",
+      "day": -2,
+      "time": "16:40",
+      "subject": "Please sign: consulting agreement",
+      "snippet": "You have one document waiting for your signature.",
+      "body": [
+        "Northwind Legal sent you a document to review and sign.",
+        "Consulting agreement — 2027 engagement.pdf",
+        "Please review and sign by December 11."
+      ],
+      "tag": "To sign",
+      "category": "other",
+      "needsAction": "sign",
+      "priority": "high",
+      "isUnread": true,
+      "isPinned": false,
+      "hasAttachments": true,
+      "isVIP": false,
+      "summary": "Northwind Legal needs your signature on the 2027 consulting agreement by December 11."
+    },
+    {
+      "id": "jordan-headcount",
+      "account": "outlook",
+      "fromName": "Jordan Kim",
+      "fromEmail": "jordan.kim@northwind.example",
+      "initials": "JK",
+      "recipients": "To you and 1 other",
+      "day": 0,
+      "time": "08:02",
+      "subject": "Q1 headcount plan: need your numbers",
+      "snippet": "Can you send the data platform numbers by Wednesday?",
+      "body": [
+        "Hi Dan,",
+        "Finance wants the Q1 headcount plan locked this week. Can you send the data platform numbers by Wednesday?",
+        "A rough split between contractors and full-time is fine for now.",
+        "Thanks,\nJordan"
+      ],
+      "tag": "Reply needed",
+      "category": "needsReply",
+      "needsAction": "reply",
+      "priority": "high",
+      "isUnread": true,
+      "isPinned": false,
+      "hasAttachments": false,
+      "isVIP": false,
+      "summary": "Jordan needs your Q1 data platform headcount numbers by Wednesday. A rough contractor vs full-time split is fine.",
+      "replies": [
+        "Will send Wednesday",
+        "Can I have until Friday?"
+      ]
+    },
+    {
+      "id": "teams-mention",
+      "account": "outlook",
+      "fromName": "Microsoft Teams",
+      "fromEmail": "noreply@teams.example",
+      "initials": "MT",
+      "recipients": "To you",
+      "day": 0,
+      "time": "07:30",
+      "subject": "You were mentioned in #data-platform",
+      "snippet": "Elena: @Dan can you confirm the cluster sizing before Thursday?",
+      "body": [
+        "Elena Ruiz mentioned you in #data-platform:",
+        "“@Dan can you confirm the cluster sizing before Thursday?”"
+      ],
+      "tag": "Work",
+      "category": "other",
+      "needsAction": "none",
+      "priority": "normal",
+      "isUnread": true,
+      "isPinned": false,
+      "hasAttachments": false,
+      "isVIP": false,
+      "summary": "Elena asked you in Teams to confirm cluster sizing before Thursday."
+    },
+    {
+      "id": "it-password",
+      "account": "outlook",
+      "fromName": "Northwind IT",
+      "fromEmail": "it@northwind.example",
+      "initials": "NI",
+      "recipients": "To you",
+      "day": 0,
+      "time": "06:45",
+      "subject": "Your password expires in 5 days",
+      "snippet": "Change it from any company device before December 12.",
+      "body": [
+        "Your Northwind password expires in 5 days.",
+        "Change it from any company device before December 12 to avoid being signed out."
+      ],
+      "tag": "Work",
+      "category": "other",
+      "needsAction": "none",
+      "priority": "normal",
+      "isUnread": true,
+      "isPinned": false,
+      "hasAttachments": false,
+      "isVIP": false,
+      "summary": "Your work password expires December 12."
+    },
+    {
+      "id": "elena-notes",
+      "account": "outlook",
+      "fromName": "Elena Ruiz",
+      "fromEmail": "elena.ruiz@northwind.example",
+      "initials": "ER",
+      "recipients": "To you and 6 others",
+      "day": -3,
+      "time": "17:10",
+      "subject": "Notes from Friday’s architecture review",
+      "snippet": "Attached the notes and the three open decisions we need to close.",
+      "body": [
+        "Hi all,",
+        "Attached the notes from Friday’s architecture review and the three open decisions we need to close before January.",
+        "Elena"
+      ],
+      "tag": "People",
+      "category": "people",
+      "needsAction": "none",
+      "priority": "normal",
+      "isUnread": true,
+      "isPinned": true,
+      "hasAttachments": true,
+      "isVIP": false,
+      "summary": "Notes from the architecture review, with three open decisions to close before January."
+    },
+    {
+      "id": "workday-expense",
+      "account": "outlook",
+      "fromName": "Workday",
+      "fromEmail": "noreply@workday.example",
+      "initials": "W",
+      "recipients": "To you",
+      "day": -1,
+      "time": "11:20",
+      "subject": "Your expense report was approved",
+      "snippet": "Expense report ER-2291 ($312.40) was approved by Jordan Kim.",
+      "body": [
+        "Expense report ER-2291 for $312.40 was approved by Jordan Kim.",
+        "Reimbursement will arrive with your next paycheck."
+      ],
+      "tag": "Receipt",
+      "category": "receipts",
+      "needsAction": "none",
+      "priority": "low",
+      "isUnread": true,
+      "isPinned": false,
+      "hasAttachments": false,
+      "isVIP": false,
+      "summary": "Expense report ER-2291 ($312.40) approved; paid with your next paycheck."
+    },
+    {
+      "id": "sprint-accepted",
+      "account": "outlook",
+      "fromName": "Sam Patel",
+      "fromEmail": "sam.patel@northwind.example",
+      "initials": "SP",
+      "recipients": "To you",
+      "day": -1,
+      "time": "09:05",
+      "subject": "Accepted: Sprint planning",
+      "snippet": "Sam Patel accepted your invitation for Tuesday 10:00.",
+      "body": [
+        "Sam Patel accepted your invitation.",
+        "Sprint planning\nTuesday 10:00–11:00"
+      ],
+      "tag": "Work",
+      "category": "other",
+      "needsAction": "none",
+      "priority": "low",
+      "isUnread": false,
+      "isPinned": false,
+      "hasAttachments": false,
+      "isVIP": false
+    },
+    {
+      "id": "data-weekly",
+      "account": "icloud",
+      "fromName": "Data Weekly",
+      "fromEmail": "issues@dataweekly.example",
+      "initials": "DW",
+      "recipients": "To you",
+      "day": 0,
+      "time": "05:30",
+      "subject": "Issue 212: Delta Lake 4 deep dive",
+      "snippet": "This week: table features, liquid clustering and what changed in 4.0.",
+      "body": [
+        "Issue 212",
+        "This week: a deep dive on Delta Lake 4 table features, liquid clustering in practice, and what changed for streaming writes.",
+        "Plus: five talks worth your time over the holidays."
+      ],
+      "tag": "Newsletter",
+      "category": "newsletters",
+      "needsAction": "none",
+      "priority": "low",
+      "isUnread": true,
+      "isPinned": false,
+      "hasAttachments": false,
+      "isVIP": false,
+      "summary": "Newsletter. Lead story is on Delta Lake table features.",
+      "drop": {
+        "order": 5,
+        "suggestion": "keep",
+        "summary": "Newsletter. Lead story is on Delta Lake table features.",
+        "reason": "You open about half of these. Saved to read later."
+      }
+    },
+    {
+      "id": "leila-flights",
+      "account": "icloud",
+      "fromName": "Leila Haddad",
+      "fromEmail": "leila.haddad@example.com",
+      "initials": "LH",
+      "recipients": "To you",
+      "day": -1,
+      "time": "20:14",
+      "subject": "Flights for Christmas?",
+      "snippet": "Prices are going up. Want me to book the 22nd for both of us?",
+      "body": [
+        "Hi!",
+        "Prices are going up. Want me to book the 22nd for both of us? I can do the morning flight.",
+        "Love,\nLeila"
+      ],
+      "tag": "People",
+      "category": "people",
+      "needsAction": "none",
+      "priority": "normal",
+      "isUnread": true,
+      "isPinned": false,
+      "hasAttachments": false,
+      "isVIP": true,
+      "summary": "Leila offers to book morning flights on the 22nd for both of you before prices rise.",
+      "replies": [
+        "Yes, book it",
+        "Let me check dates"
+      ]
+    },
+    {
+      "id": "amazon-order",
+      "account": "icloud",
+      "fromName": "Amazon",
+      "fromEmail": "auto-confirm@amazon.example",
+      "initials": "AZ",
+      "recipients": "To you",
+      "day": -9,
+      "time": "12:30",
+      "subject": "Your Amazon.com order of 3 items",
+      "snippet": "Order total $64.17. Arriving Tuesday.",
+      "body": [
+        "Thanks for your order.",
+        "3 items · Order total $64.17",
+        "Arriving Tuesday."
+      ],
+      "tag": "Receipt",
+      "category": "receipts",
+      "needsAction": "none",
+      "priority": "low",
+      "isUnread": false,
+      "isPinned": false,
+      "hasAttachments": false,
+      "isVIP": false,
+      "summary": "Order of 3 items for $64.17, arriving Tuesday."
+    },
+    {
+      "id": "icloud-storage",
+      "account": "icloud",
+      "fromName": "iCloud",
+      "fromEmail": "noreply@icloud.example",
+      "initials": "iC",
+      "recipients": "To you",
+      "day": -5,
+      "time": "10:00",
+      "subject": "Your iCloud storage is almost full",
+      "snippet": "You’ve used 186 GB of 200 GB.",
+      "body": [
+        "You’ve used 186 GB of your 200 GB iCloud+ storage.",
+        "Free up space or upgrade your plan to keep backing up."
+      ],
+      "tag": "Other",
+      "category": "other",
+      "needsAction": "none",
+      "priority": "low",
+      "isUnread": false,
+      "isPinned": false,
+      "hasAttachments": false,
+      "isVIP": false
+    },
+    {
+      "id": "daily-deals",
+      "account": "gmail",
+      "fromName": "Daily Deals Digest",
+      "fromEmail": "deals@dailydeals.example",
+      "initials": "DD",
+      "recipients": "To you",
+      "day": 0,
+      "time": "06:02",
+      "subject": "48-hour flash sale on everything",
+      "snippet": "Sitewide savings end Wednesday at midnight.",
+      "body": [
+        "48 hours only.",
+        "Sitewide savings on everything, ending Wednesday at midnight."
+      ],
+      "tag": "Promo",
+      "category": "promos",
+      "needsAction": "none",
+      "priority": "low",
+      "isUnread": true,
+      "isPinned": false,
+      "hasAttachments": false,
+      "isVIP": false,
+      "summary": "Another sitewide sale. Nothing tied to anything you bought or saved.",
+      "drop": {
+        "order": 1,
+        "suggestion": "archive",
+        "summary": "Another sitewide sale. Nothing tied to anything you bought or saved.",
+        "reason": "You haven’t opened this sender in 3 months."
+      }
+    },
+    {
+      "id": "outdoor-supply",
+      "account": "gmail",
+      "fromName": "Outdoor Supply Co.",
+      "fromEmail": "news@outdoorsupply.example",
+      "initials": "OS",
+      "recipients": "To you",
+      "day": 0,
+      "time": "06:02",
+      "subject": "Winter layers, 30% off for 48 hours",
+      "snippet": "Insulated jackets, merino base layers and everything in between. Sale ends Thursday at midnight.",
+      "body": [
+        "Winter clearance is here.",
+        "Up to 60% off jackets, boots and base layers while they last."
+      ],
+      "tag": "Promo",
+      "category": "promos",
+      "needsAction": "none",
+      "priority": "low",
+      "isUnread": true,
+      "isPinned": false,
+      "hasAttachments": false,
+      "isVIP": false,
+      "htmlFile": "outdoor-supply",
+      "summary": "A 48-hour sale: 30% off winter layers, including insulated jackets and merino base layers. Ends Thursday at midnight. No action needed unless you're shopping."
+    },
+    {
+      "id": "sneaker-drops",
+      "account": "gmail",
+      "fromName": "Sneaker Drops",
+      "fromEmail": "alerts@sneakerdrops.example",
+      "initials": "SD",
+      "recipients": "To you",
+      "day": -1,
+      "time": "07:00",
+      "subject": "Restock alert",
+      "snippet": "Sizes 9 to 11 are back for 24 hours.",
+      "body": [
+        "Restock alert.",
+        "Sizes 9 to 11 are back for 24 hours."
+      ],
+      "tag": "Promo",
+      "category": "promos",
+      "needsAction": "none",
+      "priority": "low",
+      "isUnread": true,
+      "isPinned": false,
+      "hasAttachments": false,
+      "isVIP": false
+    },
+    {
+      "id": "airline-rewards",
+      "account": "gmail",
+      "fromName": "Airline Rewards",
+      "fromEmail": "rewards@airline.example",
+      "initials": "AR",
+      "recipients": "To you",
+      "day": -2,
+      "time": "09:30",
+      "subject": "Your December miles statement",
+      "snippet": "You have 42,180 miles. 3,200 expire in March.",
+      "body": [
+        "Your December miles statement.",
+        "Balance: 42,180 miles. 3,200 miles expire in March."
+      ],
+      "tag": "Newsletter",
+      "category": "newsletters",
+      "needsAction": "none",
+      "priority": "low",
+      "isUnread": true,
+      "isPinned": false,
+      "hasAttachments": false,
+      "isVIP": false
+    },
+    {
+      "id": "txdmv-registration",
+      "account": "gmail",
+      "fromName": "Texas DMV",
+      "fromEmail": "noreply@txdmv.example",
+      "initials": "TX",
+      "recipients": "To you",
+      "day": -5,
+      "time": "08:00",
+      "subject": "Vehicle registration renewal notice",
+      "snippet": "Your registration expires January 31, 2027.",
+      "body": [
+        "Vehicle registration renewal notice",
+        "Your vehicle registration expires January 31, 2027.",
+        "Renewal opens 90 days before expiration. Renew online, by mail or in person."
+      ],
+      "tag": "Bills",
+      "category": "bills",
+      "needsAction": "none",
+      "priority": "normal",
+      "isUnread": false,
+      "isPinned": true,
+      "hasAttachments": false,
+      "isVIP": false,
+      "summary": "Your vehicle registration expires January 31, 2027. Renewal is open now."
+    },
+    {
+      "id": "spotify-wrapped",
+      "account": "gmail",
+      "fromName": "Spotify",
+      "fromEmail": "no-reply@spotify.example",
+      "initials": "S",
+      "recipients": "To you",
+      "day": -1,
+      "time": "10:15",
+      "subject": "Your 2026 Wrapped is here",
+      "snippet": "See your top artists, songs and podcasts of the year.",
+      "body": [
+        "Your 2026 Wrapped is here.",
+        "See your top artists, songs and podcasts of the year."
+      ],
+      "tag": "Promo",
+      "category": "promos",
+      "needsAction": "none",
+      "priority": "low",
+      "isUnread": true,
+      "isPinned": false,
+      "hasAttachments": false,
+      "isVIP": false
+    },
+    {
+      "id": "city-utilities",
+      "account": "gmail",
+      "fromName": "City Utilities",
+      "fromEmail": "billing@cityutilities.example",
+      "initials": "CU",
+      "recipients": "To you",
+      "day": -2,
+      "time": "13:00",
+      "subject": "Your December bill is ready",
+      "snippet": "$118.52 will be paid automatically on Dec 20.",
+      "body": [
+        "Your December bill is ready.",
+        "Amount: $118.52\nAutopay date: December 20"
+      ],
+      "tag": "Autopay",
+      "category": "bills",
+      "needsAction": "none",
+      "priority": "normal",
+      "isUnread": true,
+      "isPinned": false,
+      "hasAttachments": true,
+      "isVIP": false,
+      "summary": "December utility bill of $118.52 will be paid by autopay on Dec 20."
+    },
+    {
+      "id": "google-security",
+      "account": "gmail",
+      "fromName": "Google",
+      "fromEmail": "no-reply@accounts.google.example",
+      "initials": "G",
+      "recipients": "To you",
+      "day": 0,
+      "time": "07:12",
+      "subject": "Security alert: new sign-in on Mac",
+      "snippet": "If this was you, you don’t need to do anything.",
+      "body": [
+        "A new sign-in on Mac.",
+        "If this was you, you don’t need to do anything. If not, we’ll help you secure your account."
+      ],
+      "tag": "Security",
+      "category": "other",
+      "needsAction": "none",
+      "priority": "normal",
+      "isUnread": true,
+      "isPinned": false,
+      "hasAttachments": false,
+      "isVIP": false
+    },
+    {
+      "id": "nora-bookclub",
+      "account": "gmail",
+      "fromName": "Nora Chen",
+      "fromEmail": "nora.chen@example.com",
+      "initials": "NC",
+      "recipients": "To you and 5 others",
+      "day": -2,
+      "time": "19:45",
+      "subject": "Book club pick for January",
+      "snippet": "Voting closes Friday. Three options inside.",
+      "body": [
+        "Hi everyone,",
+        "Voting for January closes Friday. Three options inside, reply with your pick!",
+        "Nora"
+      ],
+      "tag": "People",
+      "category": "people",
+      "needsAction": "none",
+      "priority": "normal",
+      "isUnread": true,
+      "isPinned": false,
+      "hasAttachments": false,
+      "isVIP": false,
+      "summary": "Book club voting for January closes Friday."
+    },
+    {
+      "id": "github-merged",
+      "account": "gmail",
+      "fromName": "GitHub",
+      "fromEmail": "notifications@github.example",
+      "initials": "GH",
+      "recipients": "To you",
+      "day": -1,
+      "time": "16:30",
+      "subject": "[databricks-demo] PR #42 merged",
+      "snippet": "Add streaming ingest example was merged into main.",
+      "body": [
+        "Pull request #42 “Add streaming ingest example” was merged into main."
+      ],
+      "tag": "Notification",
+      "category": "newsletters",
+      "needsAction": "none",
+      "priority": "low",
+      "isUnread": true,
+      "isPinned": false,
+      "hasAttachments": false,
+      "isVIP": false
+    },
+    {
+      "id": "pragmatic-review",
+      "account": "gmail",
+      "fromName": "The Pragmatic Engineer",
+      "fromEmail": "newsletter@pragmatic.example",
+      "initials": "PE",
+      "recipients": "To you",
+      "day": -3,
+      "time": "15:00",
+      "subject": "2026: a year in review",
+      "snippet": "Hiring, AI tooling and what changed for platform teams.",
+      "body": [
+        "2026: a year in review.",
+        "Hiring, AI tooling and what changed for platform teams."
+      ],
+      "tag": "Newsletter",
+      "category": "newsletters",
+      "needsAction": "none",
+      "priority": "low",
+      "isUnread": true,
+      "isPinned": false,
+      "hasAttachments": false,
+      "isVIP": false
+    },
+    {
+      "id": "venmo-marcus",
+      "account": "gmail",
+      "fromName": "Venmo",
+      "fromEmail": "venmo@venmo.example",
+      "initials": "V",
+      "recipients": "To you",
+      "day": -3,
+      "time": "21:10",
+      "subject": "You paid Marcus Lee $36.00",
+      "snippet": "Pizza night 🍕",
+      "body": [
+        "You paid Marcus Lee $36.00.",
+        "Note: Pizza night"
+      ],
+      "tag": "Receipt",
+      "category": "receipts",
+      "needsAction": "none",
+      "priority": "low",
+      "isUnread": true,
+      "isPinned": false,
+      "hasAttachments": false,
+      "isVIP": false
+    },
+    {
+      "id": "ubereats-order",
+      "account": "gmail",
+      "fromName": "Uber Eats",
+      "fromEmail": "uber@ubereats.example",
+      "initials": "UE",
+      "recipients": "To you",
+      "day": -1,
+      "time": "19:20",
+      "subject": "Your Sunday order receipt",
+      "snippet": "Total $27.85 from Thai Basil.",
+      "body": [
+        "Thanks for ordering with Uber Eats.",
+        "Thai Basil · Total $27.85"
+      ],
+      "tag": "Receipt",
+      "category": "receipts",
+      "needsAction": "none",
+      "priority": "low",
+      "isUnread": true,
+      "isPinned": false,
+      "hasAttachments": false,
+      "isVIP": false
+    },
+    {
+      "id": "patagonia-shipped",
+      "account": "gmail",
+      "fromName": "Patagonia",
+      "fromEmail": "orders@patagonia.example",
+      "initials": "P",
+      "recipients": "To you",
+      "day": -4,
+      "time": "11:40",
+      "subject": "Your order has shipped",
+      "snippet": "Track your package. Arriving Thursday.",
+      "body": [
+        "Your order has shipped.",
+        "Arriving Thursday."
+      ],
+      "tag": "Receipt",
+      "category": "receipts",
+      "needsAction": "none",
+      "priority": "low",
+      "isUnread": false,
+      "isPinned": false,
+      "hasAttachments": false,
+      "isVIP": false
+    },
+    {
+      "id": "linkedin-searches",
+      "account": "gmail",
+      "fromName": "LinkedIn",
+      "fromEmail": "messages@linkedin.example",
+      "initials": "in",
+      "recipients": "To you",
+      "day": -3,
+      "time": "08:30",
+      "subject": "You appeared in 12 searches this week",
+      "snippet": "See who’s looking at your profile.",
+      "body": [
+        "You appeared in 12 searches this week.",
+        "See who’s looking at your profile."
+      ],
+      "tag": "Promo",
+      "category": "promos",
+      "needsAction": "none",
+      "priority": "low",
+      "isUnread": false,
+      "isPinned": false,
+      "hasAttachments": false,
+      "isVIP": false
+    }
+  ],
+  "ask": [
+    {
+      "question": "When does my car registration expire?",
+      "answer": "Jan 31, 2027",
+      "explanation": "Per your renewal notice. Renewal opens 90 days before.",
+      "sourceIDs": [
+        "txdmv-registration"
+      ],
+      "sourceMeta": "Gmail · Dec 2",
+      "action": {
+        "label": "Remind me Jan 15",
+        "type": "reminder"
+      }
+    },
+    {
+      "question": "How much did I spend on Amazon in November?",
+      "answer": "$486.21",
+      "explanation": "Across 9 orders, after $54.98 in refunds.",
+      "sourceIDs": [
+        "amazon-order"
+      ],
+      "sourceMeta": "iCloud · Nov 28 + 8 more",
+      "action": {
+        "label": "See all 9 orders",
+        "type": "list",
+        "payload": "amazon"
+      }
+    },
+    {
+      "question": "What did Priya say about Thursday?",
+      "answer": "Thursday, 2 PM",
+      "explanation": "She wants a yes or a new time by end of day.",
+      "sourceIDs": [
+        "priya-thursday"
+      ],
+      "sourceMeta": "Outlook · 9:41 AM",
+      "action": {
+        "label": "Reply: Thursday works",
+        "type": "reply",
+        "payload": "Thursday works"
+      }
+    }
+  ],
+  "cleanup": {
+    "total": 1206,
+    "senderCount": 31,
+    "subscriptions": [
+      {
+        "id": "c-outdoor",
+        "name": "Outdoor Supply Co.",
+        "email": "news@outdoorsupply.example",
+        "initials": "OS",
+        "meta": "212 emails · never opened",
+        "count": 212
+      },
+      {
+        "id": "c-deals",
+        "name": "Daily Deals Digest",
+        "email": "deals@dailydeals.example",
+        "initials": "DD",
+        "meta": "184 emails · opened 2%",
+        "count": 184
+      },
+      {
+        "id": "c-dataweekly",
+        "name": "Data Weekly",
+        "email": "issues@dataweekly.example",
+        "initials": "DW",
+        "meta": "96 emails · opened 4%",
+        "count": 96
+      },
+      {
+        "id": "c-airline",
+        "name": "Airline Rewards",
+        "email": "rewards@airline.example",
+        "initials": "AR",
+        "meta": "71 emails · never opened",
+        "count": 71
+      },
+      {
+        "id": "c-sneaker",
+        "name": "Sneaker Drops",
+        "email": "alerts@sneakerdrops.example",
+        "initials": "SD",
+        "meta": "58 emails · never opened",
+        "count": 58
+      }
+    ],
+    "oldPromos": [
+      {
+        "id": "c-linkedin",
+        "name": "LinkedIn",
+        "email": "messages@linkedin.example",
+        "initials": "in",
+        "meta": "143 emails · older than 6 months",
+        "count": 143
+      },
+      {
+        "id": "c-spotify",
+        "name": "Spotify",
+        "email": "no-reply@spotify.example",
+        "initials": "S",
+        "meta": "88 emails · older than 6 months",
+        "count": 88
+      },
+      {
+        "id": "c-ubereats",
+        "name": "Uber Eats",
+        "email": "uber@ubereats.example",
+        "initials": "UE",
+        "meta": "64 emails · older than 6 months",
+        "count": 64
+      },
+      {
+        "id": "c-patagonia",
+        "name": "Patagonia",
+        "email": "orders@patagonia.example",
+        "initials": "P",
+        "meta": "41 emails · older than 6 months",
+        "count": 41
+      }
+    ],
+    "large": [
+      {
+        "id": "c-photos",
+        "name": "Shared Album",
+        "email": "photos@icloud.example",
+        "initials": "SA",
+        "meta": "38 emails · 412 MB",
+        "count": 38
+      },
+      {
+        "id": "c-scans",
+        "name": "Office Scanner",
+        "email": "scanner@northwind.example",
+        "initials": "OS",
+        "meta": "52 emails · 280 MB",
+        "count": 52
+      },
+      {
+        "id": "c-wetransfer",
+        "name": "WeTransfer",
+        "email": "noreply@wetransfer.example",
+        "initials": "WT",
+        "meta": "17 emails · 196 MB",
+        "count": 17
+      }
+    ]
+  },
+  "waiting": [
+    {
+      "id": "w-alex",
+      "account": "outlook",
+      "toName": "Alex Rivera",
+      "toEmail": "alex.rivera@contoso.example",
+      "initials": "AR",
+      "subject": "Contract renewal terms",
+      "snippet": "Following up on the redlines I sent over last week.",
+      "daysWaiting": 4
+    },
+    {
+      "id": "w-ken",
+      "account": "gmail",
+      "toName": "Ken Wu",
+      "toEmail": "ken.wu@example.com",
+      "initials": "KW",
+      "subject": "Heating repair follow-up",
+      "snippet": "Any update on when the technician can come by?",
+      "daysWaiting": 6
+    }
+  ],
+  "events": [
+    {
+      "id": "e-standup",
+      "start": "09:30",
+      "end": "09:45",
+      "title": "Data platform standup",
+      "account": "outlook",
+      "isInvite": false
+    },
+    {
+      "id": "e-walkthrough",
+      "start": "14:00",
+      "end": "15:00",
+      "title": "Databricks walkthrough",
+      "account": "outlook",
+      "isInvite": true,
+      "organizer": "Priya Shah"
+    },
+    {
+      "id": "e-bookclub",
+      "start": "19:00",
+      "end": "20:30",
+      "title": "Book club: January pick",
+      "account": "gmail",
+      "isInvite": true,
+      "organizer": "Nora Chen"
+    }
+  ]
+}

@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Inbox</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Bitter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.mx-root>*{flex-shrink:0}
+a{color:inherit;text-decoration:none}
+button{font:inherit;cursor:pointer}
+input::placeholder{color:inherit;opacity:1}
+.mx-row:focus-visible,.mx-btn:focus-visible{outline:3px solid #4AA372;outline-offset:2px}
+.mx-scroll{scrollbar-width:none}
+</style>
+</helmet>
+<div class="mx-root" style="width: 390px; height: 844px; box-sizing: border-box; position: relative; overflow: hidden; background: {{t.bg}}; color: {{t.ink}}; font-family: 'Bitter', Georgia, serif; padding: 56px 20px 0; display: flex; flex-direction: column; gap: 16px">
+
+  <div style="display: flex; align-items: flex-end; justify-content: space-between; gap: 12px">
+    <div style="display: flex; flex-direction: column; gap: 4px; min-width: 0">
+      <span style="font-size: 14px; font-weight: 600; color: {{t.muted}}">{{subline}}</span>
+      <button class="mx-btn" aria-label="Switch account, showing {{title}}" onClick="{{openSwitch}}" style="border: 0; background: transparent; color: {{t.ink}}; padding: 0; display: flex; align-items: center; gap: 8px; min-height: 44px; text-align: left">
+        <span style="font-family: 'Archivo Black', 'Arial Black', sans-serif; font-size: 40px; line-height: 1; letter-spacing: -1px; white-space: nowrap">{{title}}</span>
+        <span style="width: 32px; height: 32px; flex: none; border-radius: 16px; background: {{t.card}}; display: flex; align-items: center; justify-content: center">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+        </span>
+      </button>
+    </div>
+    <button class="mx-btn" aria-label="Account menu" onClick="{{toggleMenu}}" style="width: 44px; height: 44px; flex: none; border-radius: 22px; border: 0; background: {{t.primary}}; color: {{t.onPrimary}}; font-family: 'Archivo Black', sans-serif; font-size: 15px">DM</button>
+  </div>
+
+  <label style="display: flex; align-items: center; gap: 10px; height: 50px; padding: 0 18px; border-radius: 25px; background: {{t.card}}; color: {{t.muted}}">
+    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/></svg>
+    <input aria-label="Search all mail" placeholder="Search all mail" style="flex: 1; min-width: 0; border: 0; background: transparent; font-family: 'Bitter', serif; font-size: 16px; color: {{t.ink}}; outline: none">
+  </label>
+
+  <div style="border-radius: 30px; background: {{t.primary}}; color: {{t.onPrimary}}; padding: 20px 20px 18px; display: flex; flex-direction: column; gap: 14px">
+    <div style="display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"/></svg>
+      Sorted 38 new emails overnight
+    </div>
+    <div style="font-family: 'Archivo Black', sans-serif; font-size: 26px; line-height: 1.1">4 need you today</div>
+    <div style="display: flex; gap: 8px; flex-wrap: wrap">
+      <span style="padding: 7px 14px; border-radius: 999px; background: {{t.onPrimarySoft}}; font-size: 14px; font-weight: 700">2 to reply</span>
+      <span style="padding: 7px 14px; border-radius: 999px; background: {{t.onPrimarySoft}}; font-size: 14px; font-weight: 700">1 bill due</span>
+      <span style="padding: 7px 14px; border-radius: 999px; background: {{t.onPrimarySoft}}; font-size: 14px; font-weight: 700">1 to sign</span>
+    </div>
+    <a class="mx-btn" href="{{dropHref}}" style="height: 48px; border-radius: 24px; background: {{t.onPrimary}}; color: {{t.primaryDeep}}; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 15px; font-weight: 800">
+      Start Morning Drop
+      <span style="padding: 2px 10px; border-radius: 999px; background: {{t.soft}}; color: {{t.softInk}}; font-size: 13px">5 cards</span>
+    </a>
+  </div>
+
+  <div style="display: flex; align-items: baseline; justify-content: space-between">
+    <h2 style="margin: 0; font-family: 'Archivo Black', sans-serif; font-weight: 400; font-size: 20px">Priority</h2>
+    <a href="#" style="font-size: 14px; font-weight: 700; color: {{t.link}}">See all</a>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 8px">
+    <sc-for list="{{emails}}" as="m" hint-placeholder-count="4">
+      <a class="mx-row" href="{{messageHref}}" style="display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 24px; background: {{t.card}}">
+        <div style="{{m.avatarStyle}}">{{m.initials}}</div>
+        <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+          <div style="display: flex; justify-content: space-between; gap: 8px">
+            <span style="font-weight: 800; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.from}}</span>
+            <span style="font-size: 13px; font-weight: 600; color: {{t.muted}}; white-space: nowrap">{{m.time}}</span>
+          </div>
+          <span style="font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.subject}}</span>
+          <span style="font-size: 13px; color: {{t.muted}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.snippet}}</span>
+          <div style="display: flex; gap: 6px; margin-top: 4px">
+            <span style="padding: 3px 10px; border-radius: 999px; background: {{t.soft}}; color: {{t.softInk}}; font-size: 12px; font-weight: 700">{{m.tag}}</span>
+            <span style="padding: 3px 10px; border-radius: 999px; border: 1.5px solid {{t.line}}; color: {{t.muted}}; font-size: 12px; font-weight: 700">{{m.account}}</span>
+          </div>
+        </div>
+      </a>
+    </sc-for>
+  </div>
+
+  <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 130px; background: linear-gradient(to bottom, {{t.bgClear}}, {{t.bg}} 55%); pointer-events: none"></div>
+
+  <div style="position: absolute; left: 16px; right: 16px; bottom: 24px; display: flex; gap: 8px; align-items: center">
+    <button class="mx-btn" aria-label="Filter and sort" onClick="{{openTray}}" style="position: relative; width: 64px; height: 64px; flex: none; border-radius: 32px; border: 1.5px solid {{t.line}}; background: {{t.card}}; color: {{t.ink}}; display: flex; align-items: center; justify-content: center">
+      <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/></svg>
+      <sc-if value="{{hasActive}}" hint-placeholder-val="{{ false }}">
+        <span style="position: absolute; top: -2px; right: -2px; min-width: 24px; height: 24px; box-sizing: border-box; padding: 0 6px; border-radius: 12px; background: {{t.primary}}; color: {{t.onPrimary}}; border: 2px solid {{t.bg}}; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center">{{activeCount}}</span>
+      </sc-if>
+    </button>
+    <nav aria-label="Main" style="flex: 1; min-width: 0; height: 64px; border-radius: 32px; background: {{t.card}}; border: 1.5px solid {{t.line}}; box-sizing: border-box; display: flex; align-items: center; justify-content: space-around; padding: 0 4px">
+      <a class="mx-btn" href="#" aria-label="Inbox" aria-current="page" style="width: 48px; height: 48px; border-radius: 24px; background: {{t.soft}}; color: {{t.softInk}}; display: flex; align-items: center; justify-content: center">
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1.5 2.5h5L16 13h5"/></svg>
+      </a>
+      <a class="mx-btn" href="{{askHref}}" aria-label="Ask" style="width: 48px; height: 48px; border-radius: 24px; color: {{t.muted}}; display: flex; align-items: center; justify-content: center">
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/></svg>
+      </a>
+      <a class="mx-btn" href="#" aria-label="Later" style="width: 48px; height: 48px; border-radius: 24px; color: {{t.muted}}; display: flex; align-items: center; justify-content: center">
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2.5h6"/></svg>
+      </a>
+      <a class="mx-btn" href="#" aria-label="Today" style="width: 48px; height: 48px; border-radius: 24px; color: {{t.muted}}; display: flex; align-items: center; justify-content: center">
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="4"/><path d="M8 3v4M16 3v4M3.5 10.5h17"/></svg>
+      </a>
+    </nav>
+    <button class="mx-btn" aria-label="Compose" style="width: 64px; height: 64px; flex: none; border-radius: 32px; border: 0; background: {{t.primary}}; color: {{t.onPrimary}}; display: flex; align-items: center; justify-content: center">
+      <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1-4L16 5l3 3L8 19z"/></svg>
+    </button>
+  </div>
+
+  <sc-if value="{{menuOpen}}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; top: 106px; right: 20px; width: 236px; padding: 8px; box-sizing: border-box; border-radius: 26px; background: {{t.card}}; border: 1.5px solid {{t.line}}; display: flex; flex-direction: column; gap: 2px">
+      <a class="mx-btn" href="{{cleanupHref}}" style="height: 48px; padding: 0 10px 0 14px; border-radius: 18px; display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 16px; background: {{t.soft}}; color: {{t.softInk}}">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4.5h6V7M6 7l1 13h10l1-13"/></svg>
+        <span style="flex: 1">Cleanup</span>
+        <span style="padding: 3px 10px; border-radius: 999px; background: {{t.primary}}; color: {{t.onPrimary}}; font-size: 13px; font-weight: 800">1,206</span>
+      </a>
+      <a class="mx-btn" href="{{settingsHref}}" style="height: 48px; padding: 0 14px; border-radius: 18px; display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 16px">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>
+        Settings
+      </a>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{trayOpen}}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; padding: 8px; box-sizing: border-box">
+      <button aria-label="Close filters" onClick="{{closeTray}}" style="position: absolute; inset: 0; border: 0; padding: 0; background: {{t.scrim}}; cursor: default"></button>
+      <div role="dialog" aria-label="Filter and sort" style="position: relative; border-radius: 36px; background: {{t.bg}}; padding: 12px 20px 20px; display: flex; flex-direction: column; gap: 16px">
+        <div style="width: 40px; height: 5px; border-radius: 3px; background: {{t.line}}; align-self: center"></div>
+        <div style="display: flex; align-items: center; justify-content: space-between">
+          <h2 style="margin: 0; font-family: 'Archivo Black', sans-serif; font-weight: 400; font-size: 24px">Filter and sort</h2>
+          <button class="mx-btn" onClick="{{reset}}" style="height: 44px; padding: 0 16px; border-radius: 22px; border: 0; background: {{t.card}}; color: {{t.link}}; font-family: 'Bitter', serif; font-size: 14px; font-weight: 800">Reset</button>
+        </div>
+        <sc-for list="{{groups}}" as="g" hint-placeholder-count="5">
+          <div style="display: flex; flex-direction: column; gap: 8px">
+            <span style="font-size: 14px; font-weight: 800; color: {{t.muted}}">{{g.label}}</span>
+            <div class="mx-scroll" style="display: flex; gap: 8px; overflow-x: auto; margin: 0 -20px; padding: 0 20px">
+              <sc-for list="{{g.chips}}" as="c" hint-placeholder-count="4">
+                <button class="mx-btn" aria-pressed="{{c.on}}" onClick="{{c.pick}}" style="{{c.style}}">{{c.name}}</button>
+              </sc-for>
+            </div>
+          </div>
+        </sc-for>
+        <button class="mx-btn" onClick="{{closeTray}}" style="height: 56px; border-radius: 28px; border: 0; background: {{t.primary}}; color: {{t.onPrimary}}; font-family: 'Bitter', serif; font-size: 16px; font-weight: 800">{{resultLabel}}</button>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{switchOpen}}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; padding: 8px; box-sizing: border-box">
+      <button aria-label="Close account switcher" onClick="{{closeSwitch}}" style="position: absolute; inset: 0; border: 0; padding: 0; background: {{t.scrim}}; cursor: default"></button>
+      <div role="dialog" aria-label="Switch account" style="position: relative; border-radius: 36px; background: {{t.bg}}; padding: 12px 12px 16px; display: flex; flex-direction: column; gap: 8px">
+        <div style="width: 40px; height: 5px; border-radius: 3px; background: {{t.line}}; align-self: center; margin-bottom: 4px"></div>
+        <h2 style="margin: 0; padding: 4px 8px 6px; font-family: 'Archivo Black', sans-serif; font-weight: 400; font-size: 24px">Show mail from</h2>
+        <sc-for list="{{accounts}}" as="acc" hint-placeholder-count="4">
+          <button class="mx-btn" aria-pressed="{{acc.on}}" onClick="{{acc.pick}}" style="{{acc.rowStyle}}">
+            <span style="{{acc.badgeStyle}}">{{acc.badge}}</span>
+            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px">
+              <span style="font-size: 17px; font-weight: 800">{{acc.name}}</span>
+              <span style="font-size: 13px; font-weight: 600; color: {{t.muted}}">{{acc.detail}}</span>
+            </span>
+            <span style="{{acc.countStyle}}">{{acc.count}}</span>
+          </button>
+        </sc-for>
+        <div style="display: flex; gap: 8px; padding-top: 4px">
+          <a class="mx-btn" href="{{settingsHref}}" style="flex: 1; height: 48px; border-radius: 24px; background: {{t.card}}; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 15px; font-weight: 800">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            Add account
+          </a>
+          <a class="mx-btn" href="{{settingsHref}}" style="flex: 1; height: 48px; border-radius: 24px; background: {{t.card}}; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 800">Manage</a>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"trayOpen":{"editor":"boolean","default":false},"switcherOpen":{"editor":"boolean","default":false},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  theme(dark) {
+    return dark ? {
+      bg: '#1A1B1A', bgClear: 'rgba(26,27,26,0)', card: '#262826', ink: '#F4EEDD', muted: '#ADB0AA', line: '#383B37',
+      primary: '#4AA372', primaryDeep: '#F4EEDD', onPrimary: '#141514', onPrimarySoft: 'rgba(20,21,20,0.16)',
+      soft: '#28432F', softInk: '#C9E8D3', link: '#72BE90', scrim: 'rgba(0,0,0,0.55)'
+    } : {
+      bg: '#F3EDDC', bgClear: 'rgba(243,237,220,0)', card: '#FFFAEE', ink: '#12331F', muted: '#55665A', line: '#E3D9C0',
+      primary: '#2F7D4F', primaryDeep: '#1B4B2F', onPrimary: '#FFFAEE', onPrimarySoft: 'rgba(255,250,238,0.18)',
+      soft: '#D6EDDD', softInk: '#1B4B2F', link: '#266540', scrim: 'rgba(18,51,31,0.35)'
+    };
+  }
+  renderVals() {
+    const st = this.state || {};
+    const dark = this.props.dark ?? false;
+    const t = this.theme(dark);
+    const sel = st.account || 'All';
+    const accList = [
+      { key: 'All', name: 'All mail', detail: 'Gmail, iCloud and Outlook together', count: 24, badge: '3' },
+      { key: 'Gmail', name: 'Gmail', detail: 'Personal', count: 14, badge: 'G' },
+      { key: 'iCloud', name: 'iCloud', detail: 'Personal', count: 3, badge: 'i' },
+      { key: 'Outlook', name: 'Outlook', detail: 'Work', count: 7, badge: 'O' }
+    ];
+    const accTint = dark ? { All: '#4AA372', Gmail: '#8A5A2B', iCloud: '#3A5F8C', Outlook: '#6B4C8A' } : { All: '#2F7D4F', Gmail: '#F3DDC2', iCloud: '#D3E0F2', Outlook: '#E4D8F0' };
+    const accInk = (k) => k === 'All' ? (dark ? '#141514' : '#FFFAEE') : (dark ? '#F4EEDD' : '#12331F');
+    const accounts = accList.map(a => {
+      const on = a.key === sel;
+      return {
+        ...a, on: on ? 'true' : 'false',
+        pick: () => this.setState({ account: a.key, switcher: false }),
+        rowStyle: `width: 100%; min-height: 68px; padding: 10px 12px; box-sizing: border-box; border-radius: 26px; display: flex; align-items: center; gap: 12px; text-align: left; font-family: 'Bitter', serif; color: ${t.ink}; border: 2px solid ${on ? t.primary : 'transparent'}; background: ${on ? t.soft : t.card}`,
+        badgeStyle: `width: 44px; height: 44px; flex: none; border-radius: 22px; display: flex; align-items: center; justify-content: center; font-family: 'Archivo Black', sans-serif; font-size: 17px; background: ${accTint[a.key]}; color: ${accInk(a.key)}`,
+        countStyle: `min-width: 32px; height: 32px; padding: 0 8px; box-sizing: border-box; border-radius: 16px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; background: ${on ? t.primary : t.soft}; color: ${on ? t.onPrimary : t.softInk}`
+      };
+    });
+    const cur = accList.find(a => a.key === sel);
+    const tints = dark ? ['#2F7D4F', '#3A5F8C', '#8A5A2B', '#6B4C8A'] : ['#C9E8D3', '#D3E0F2', '#F3DDC2', '#E4D8F0'];
+    const tintInk = dark ? '#F4EEDD' : '#12331F';
+    const all = [
+      { from: 'Priya Shah', initials: 'PS', time: '9:41 AM', subject: 'Pipeline review moved to Thursday', snippet: 'Can we push the Databricks walkthrough to 2pm? New invite coming.', tag: 'Reply needed', account: 'Outlook', c: 0 },
+      { from: 'Card Services', initials: 'CS', time: '8:15 AM', subject: 'Your statement is ready', snippet: 'Payment due Dec 18. Tap to view your December statement.', tag: 'Bill due', account: 'Gmail', c: 2 },
+      { from: 'Marcus Lee', initials: 'ML', time: 'Yesterday', subject: 'Saturday plans?', snippet: 'Thinking around 7 if you are free. Bringing the whole crew.', tag: 'People', account: 'Gmail', c: 1 },
+      { from: 'Apple', initials: 'A', time: 'Yesterday', subject: 'Your receipt from Apple', snippet: 'iCloud+ with 200 GB storage, monthly renewal.', tag: 'Receipt', account: 'iCloud', c: 3 },
+      { from: 'DocuSign', initials: 'DS', time: 'Sun', subject: 'Please sign: consulting agreement', snippet: 'You have one document waiting for your signature.', tag: 'To sign', account: 'Outlook', c: 3 }
+    ];
+    const emails = all.filter(m => sel === 'All' || m.account === sel).slice(0, 4).map(m => ({
+      ...m,
+      avatarStyle: `width: 44px; height: 44px; flex: none; border-radius: 22px; display: flex; align-items: center; justify-content: center; font-family: 'Archivo Black', sans-serif; font-size: 15px; background: ${tints[m.c]}; color: ${tintInk}`
+    }));
+
+    // Filter tray
+    const f = st.f || { sort: 'Newest', date: 'Any time', show: [], accts: [], cats: [] };
+    const chipStyle = (on) => `flex: none; height: 44px; padding: 0 16px; border-radius: 22px; font-family: 'Bitter', serif; font-size: 15px; font-weight: 800; white-space: nowrap; border: 1.5px solid ${on ? t.ink : t.line}; background: ${on ? t.ink : t.card}; color: ${on ? t.bg : t.ink}`;
+    const single = (key, names) => names.map(name => {
+      const on = f[key] === name;
+      return { name, on: on ? 'true' : 'false', style: chipStyle(on), pick: () => this.setState({ f: { ...f, [key]: name } }) };
+    });
+    const multi = (key, names) => names.map(name => {
+      const on = f[key].includes(name);
+      return { name, on: on ? 'true' : 'false', style: chipStyle(on), pick: () => this.setState({ f: { ...f, [key]: on ? f[key].filter(x => x !== name) : [...f[key], name] } }) };
+    });
+    const groups = [
+      { label: 'Sort by', chips: single('sort', ['Newest', 'Priority', 'Oldest', 'Sender']) },
+      { label: 'Show only', chips: multi('show', ['Unread', 'Attachments', 'Pinned', 'VIPs']) },
+      { label: 'Accounts', chips: multi('accts', ['Gmail', 'iCloud', 'Outlook']) },
+      { label: 'Category', chips: multi('cats', ['Needs you', 'People', 'Bills', 'Receipts', 'Newsletters', 'Promos']) },
+      { label: 'Date', chips: single('date', ['Any time', 'Today', 'This week', 'This month']) }
+    ];
+    const activeCount = (f.sort !== 'Newest' ? 1 : 0) + (f.date !== 'Any time' ? 1 : 0) + f.show.length + f.accts.length + f.cats.length;
+    const n = [24, 9, 5, 3, 2][Math.min(activeCount, 4)];
+    const trayOpen = st.tray !== undefined ? st.tray : (this.props.trayOpen ?? false);
+    const switchOpen = st.switcher !== undefined ? st.switcher : (this.props.switcherOpen ?? false);
+
+    const pd = this.props.dark ?? false;
+    return {
+      t, dark, light: !dark, accounts, emails, groups,
+      activeCount, hasActive: activeCount > 0,
+      resultLabel: `Show ${n} emails`,
+      trayOpen, menuOpen: !!st.menu && !trayOpen && !switchOpen, switchOpen,
+      title: cur.name, subline: `${cur.count} unread · Mon, Dec 7`,
+      openSwitch: () => this.setState({ switcher: true, menu: false }),
+      closeSwitch: () => this.setState({ switcher: false }),
+      openTray: () => this.setState({ tray: true, menu: false }),
+      closeTray: () => this.setState({ tray: false }),
+      reset: () => this.setState({ f: { sort: 'Newest', date: 'Any time', show: [], accts: [], cats: [] } }),
+      toggleMenu: () => this.setState({ menu: !st.menu }),
+      messageHref: pd ? 'MessageNight.dc.html' : 'Message.dc.html',
+      cleanupHref: pd ? 'CleanupNight.dc.html' : 'Cleanup.dc.html',
+      settingsHref: pd ? 'SettingsNight.dc.html' : 'Settings.dc.html',
+      askHref: pd ? 'AskNight.dc.html' : 'Ask.dc.html',
+      dropHref: pd ? 'DropNight.dc.html' : 'Drop.dc.html'
+    };
+  }
+}
+</script>
+</body>
+</html>

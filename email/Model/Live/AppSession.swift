@@ -1,0 +1,59 @@
+import Foundation
+import Observation
+
+/// Who's signed in to the backend, and where the backend is.
+/// Sign in with Apple → the backend verifies Apple's identity token and returns an app JWT (SPEC A2).
+@Observable
+final class AppSession {
+    private static let tokenKey = "appToken"
+    private static let serverKey = "serverURL"
+    /// The simulator reaches the Mac's backend at localhost. A real iPhone needs the tunnel URL (backend/README).
+    static let defaultServer = URL(string: "http://localhost:8000")!
+
+    private(set) var token: String?
+    private(set) var serverURL: URL
+
+    var isSignedIn: Bool { token != nil }
+
+    init() {
+        token = Keychain.read(Self.tokenKey)
+        serverURL = UserDefaults.standard.url(forKey: Self.serverKey) ?? Self.defaultServer
+    }
+
+    var api: APIClient {
+        APIClient(baseURL: serverURL, token: token) { [weak self] in
+            Task { @MainActor in self?.signOut() }
+        }
+    }
+
+    /// Changing servers signs out: the cache belongs to the old one.
+    func setServer(_ url: URL) {
+        guard url != serverURL else { return }
+        signOut()
+        serverURL = url
+        UserDefaults.standard.set(url, forKey: Self.serverKey)
+    }
+
+    func signInWithApple(identityToken: String) async throws {
+        struct Body: Encodable { let identityToken: String }
+        let result: TokenDTO = try await api.post("/v1/auth/apple", body: Body(identityToken: identityToken))
+        store(result.token)
+    }
+
+    /// Development only: the backend accepts this while APP_ENV=dev (backend/.env DEV_LOGIN_CODE).
+    func signInForDevelopment(code: String) async throws {
+        struct Body: Encodable { let code: String }
+        let result: TokenDTO = try await api.post("/v1/auth/dev", body: Body(code: code))
+        store(result.token)
+    }
+
+    func signOut() {
+        Keychain.delete(Self.tokenKey)
+        token = nil
+    }
+
+    private func store(_ token: String) {
+        Keychain.write(token, for: Self.tokenKey)
+        self.token = token
+    }
+}

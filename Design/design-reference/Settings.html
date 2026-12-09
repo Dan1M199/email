@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Bitter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.mx-root>*{flex-shrink:0}
+a{color:inherit;text-decoration:none}
+button{font:inherit;cursor:pointer}
+.mx-btn:focus-visible{outline:3px solid #4AA372;outline-offset:2px}
+</style>
+</helmet>
+<div class="mx-root" style="width: 390px; height: 844px; box-sizing: border-box; position: relative; overflow: hidden; background: {{t.bg}}; color: {{t.ink}}; font-family: 'Bitter', Georgia, serif; padding: 56px 20px 0; display: flex; flex-direction: column; gap: 16px">
+
+  <div style="display: flex; flex-direction: column; gap: 10px">
+    <a class="mx-btn" href="{{backHref}}" aria-label="Back to inbox" style="width: 44px; height: 44px; border-radius: 22px; background: {{t.card}}; display: flex; align-items: center; justify-content: center">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+    </a>
+    <h1 style="margin: 0; font-family: 'Archivo Black', 'Arial Black', sans-serif; font-weight: 400; font-size: 44px; line-height: 1; letter-spacing: -1px">Settings</h1>
+  </div>
+
+  <section style="display: flex; flex-direction: column; gap: 8px">
+    <h2 style="margin: 0 0 0 6px; font-size: 14px; font-weight: 800; color: {{t.muted}}">Appearance</h2>
+    <div role="radiogroup" aria-label="Appearance" style="display: flex; gap: 4px; padding: 4px; border-radius: 28px; background: {{t.sunken}}">
+      <sc-for list="{{modes}}" as="m" hint-placeholder-count="3">
+        <button class="mx-btn" role="radio" aria-checked="{{m.on}}" onClick="{{m.pick}}" style="{{m.style}}">{{m.name}}</button>
+      </sc-for>
+    </div>
+  </section>
+
+  <section style="display: flex; flex-direction: column; gap: 8px">
+    <h2 style="margin: 0 0 0 6px; font-size: 14px; font-weight: 800; color: {{t.muted}}">Accounts</h2>
+    <div style="border-radius: 28px; background: {{t.card}}; padding: 6px; display: flex; flex-direction: column">
+      <sc-for list="{{accounts}}" as="a" hint-placeholder-count="3">
+        <a class="mx-btn" href="#" style="min-height: 56px; padding: 0 12px; border-radius: 22px; display: flex; align-items: center; gap: 12px">
+          <span style="{{a.badgeStyle}}">{{a.badge}}</span>
+          <span style="flex: 1; display: flex; flex-direction: column">
+            <span style="font-size: 16px; font-weight: 800">{{a.name}}</span>
+            <span style="font-size: 13px; color: {{t.muted}}">{{a.detail}}</span>
+          </span>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="color: {{t.muted}}"><path d="M9 5l7 7-7 7"/></svg>
+        </a>
+      </sc-for>
+      <a class="mx-btn" href="#" style="min-height: 52px; padding: 0 12px; border-radius: 22px; display: flex; align-items: center; gap: 12px; color: {{t.link}}; font-size: 16px; font-weight: 800">
+        <span style="width: 36px; height: 36px; border-radius: 18px; background: {{t.soft}}; color: {{t.softInk}}; display: flex; align-items: center; justify-content: center">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        </span>
+        Add account
+      </a>
+    </div>
+  </section>
+
+  <section style="display: flex; flex-direction: column; gap: 8px">
+    <h2 style="margin: 0 0 0 6px; font-size: 14px; font-weight: 800; color: {{t.muted}}">Inbox</h2>
+    <div style="border-radius: 28px; background: {{t.card}}; padding: 6px; display: flex; flex-direction: column">
+      <sc-for list="{{rows}}" as="r" hint-placeholder-count="4">
+        <a class="mx-btn" href="#" style="min-height: 52px; padding: 0 12px 0 16px; border-radius: 22px; display: flex; align-items: center; gap: 12px">
+          <span style="flex: 1; font-size: 16px; font-weight: 700">{{r.name}}</span>
+          <span style="font-size: 14px; color: {{t.muted}}">{{r.value}}</span>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="color: {{t.muted}}"><path d="M9 5l7 7-7 7"/></svg>
+        </a>
+      </sc-for>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  theme(dark) {
+    return dark ? {
+      bg: '#1A1B1A', card: '#262826', sunken: '#202220', ink: '#F4EEDD', muted: '#ADB0AA', line: '#383B37',
+      primary: '#4AA372', onPrimary: '#141514', soft: '#28432F', softInk: '#C9E8D3', link: '#72BE90'
+    } : {
+      bg: '#F3EDDC', card: '#FFFAEE', sunken: '#E9E1CB', ink: '#12331F', muted: '#55665A', line: '#E3D9C0',
+      primary: '#2F7D4F', onPrimary: '#FFFAEE', soft: '#D6EDDD', softInk: '#1B4B2F', link: '#266540'
+    };
+  }
+  renderVals() {
+    const st = this.state || {};
+    const pd = this.props.dark ?? false;
+    const mode = st.mode || 'System';
+    const dark = mode === 'Night' ? true : mode === 'Day' ? false : pd;
+    const t = this.theme(dark);
+    const modes = ['System', 'Day', 'Night'].map(name => {
+      const on = name === mode;
+      return {
+        name, on: on ? 'true' : 'false',
+        pick: () => this.setState({ mode: name }),
+        style: `flex: 1; height: 48px; border-radius: 24px; border: 0; font-family: 'Bitter', serif; font-size: 15px; font-weight: 800; background: ${on ? t.ink : 'transparent'}; color: ${on ? t.bg : t.muted}`
+      };
+    });
+    const tint = dark ? { Gmail: '#8A5A2B', iCloud: '#3A5F8C', Outlook: '#6B4C8A' } : { Gmail: '#F3DDC2', iCloud: '#D3E0F2', Outlook: '#E4D8F0' };
+    const accounts = [
+      { name: 'Gmail', detail: 'Personal', badge: 'G' },
+      { name: 'iCloud', detail: 'Personal', badge: 'i' },
+      { name: 'Outlook', detail: 'Work', badge: 'O' }
+    ].map(a => ({ ...a, badgeStyle: `width: 36px; height: 36px; flex: none; border-radius: 18px; display: flex; align-items: center; justify-content: center; font-family: 'Archivo Black', sans-serif; font-size: 15px; background: ${tint[a.name]}; color: ${dark ? '#F4EEDD' : '#12331F'}` }));
+    const rows = [
+      { name: 'Swipe actions', value: 'Archive, Read' },
+      { name: 'Widgets', value: '2 squares' },
+      { name: 'Notifications', value: 'Priority only' },
+      { name: 'AI sorting', value: 'On' }
+    ];
+    return { t, modes, accounts, rows, backHref: pd ? 'InboxNight.dc.html' : 'Main.dc.html' };
+  }
+}
+</script>
+</body>
+</html>

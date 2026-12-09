@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Message</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Bitter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.mx-root>*{flex-shrink:0}
+a{color:inherit;text-decoration:none}
+button{font:inherit;cursor:pointer}
+input::placeholder{color:inherit;opacity:1}
+.mx-btn:focus-visible{outline:3px solid #4AA372;outline-offset:2px}
+</style>
+</helmet>
+<div class="mx-root" style="width: 390px; height: 844px; box-sizing: border-box; position: relative; overflow: hidden; background: {{t.bg}}; color: {{t.ink}}; font-family: 'Bitter', Georgia, serif; padding: 56px 20px 0; display: flex; flex-direction: column; gap: 18px">
+
+  <div style="display: flex; align-items: center; justify-content: space-between">
+    <a class="mx-btn" href="{{backHref}}" aria-label="Back to inbox" style="width: 44px; height: 44px; border-radius: 22px; background: {{t.card}}; display: flex; align-items: center; justify-content: center">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+    </a>
+    <div style="display: flex; gap: 8px">
+      <button class="mx-btn" aria-label="Archive" style="width: 44px; height: 44px; border-radius: 22px; border: 0; background: {{t.card}}; color: {{t.ink}}; display: flex; align-items: center; justify-content: center">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="4" width="18" height="5" rx="2"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/></svg>
+      </button>
+      <button class="mx-btn" aria-label="Delete" style="width: 44px; height: 44px; border-radius: 22px; border: 0; background: {{t.card}}; color: {{t.ink}}; display: flex; align-items: center; justify-content: center">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4.5h6V7M6 7l1 13h10l1-13"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 12px">
+    <div style="display: flex; gap: 6px">
+      <span style="padding: 4px 12px; border-radius: 999px; background: {{t.soft}}; color: {{t.softInk}}; font-size: 13px; font-weight: 700">Reply needed</span>
+      <span style="padding: 4px 12px; border-radius: 999px; border: 1.5px solid {{t.line}}; color: {{t.muted}}; font-size: 13px; font-weight: 700">Outlook</span>
+    </div>
+    <h1 style="margin: 0; font-family: 'Archivo Black', 'Arial Black', sans-serif; font-weight: 400; font-size: 30px; line-height: 1.08; letter-spacing: -0.5px; text-wrap: balance">Pipeline review moved to Thursday</h1>
+    <div style="display: flex; align-items: center; gap: 12px">
+      <div style="width: 44px; height: 44px; flex: none; border-radius: 22px; background: {{t.avatar}}; color: {{t.avatarInk}}; display: flex; align-items: center; justify-content: center; font-family: 'Archivo Black', sans-serif; font-size: 15px">PS</div>
+      <div style="flex: 1; display: flex; flex-direction: column">
+        <span style="font-weight: 800; font-size: 16px">Priya Shah</span>
+        <span style="font-size: 13px; color: {{t.muted}}">To you and 3 others · 9:41 AM</span>
+      </div>
+    </div>
+  </div>
+
+  <div style="border-radius: 28px; background: {{t.primary}}; color: {{t.onPrimary}}; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px">
+    <div style="display: flex; align-items: center; gap: 8px; font-family: 'Archivo Black', sans-serif; font-size: 16px">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"/></svg>
+      Summary
+    </div>
+    <p style="margin: 0; font-size: 15px; line-height: 1.5; font-weight: 500">Priya wants to move the Databricks walkthrough from Wednesday to Thursday at 2 PM. She needs a yes or a new time by end of day.</p>
+    <div style="display: flex; gap: 8px; flex-wrap: wrap; padding-top: 2px">
+      <button class="mx-btn" style="height: 40px; padding: 0 16px; border-radius: 20px; border: 0; background: {{t.onPrimary}}; color: {{t.primaryDeep}}; font-family: 'Bitter', serif; font-size: 14px; font-weight: 800">Thursday works</button>
+      <button class="mx-btn" style="height: 40px; padding: 0 16px; border-radius: 20px; border: 0; background: {{t.onPrimarySoft}}; color: {{t.onPrimary}}; font-family: 'Bitter', serif; font-size: 14px; font-weight: 800">Suggest 3 PM</button>
+    </div>
+  </div>
+
+  <div style="border-radius: 28px; background: {{t.card}}; padding: 20px; display: flex; flex-direction: column; gap: 12px; font-size: 16px; line-height: 1.6">
+    <p style="margin: 0">Hi Dan,</p>
+    <p style="margin: 0">Leadership took the Wednesday slot. Can we push the Databricks walkthrough to Thursday at 2pm?</p>
+    <p style="margin: 0">Thanks, Priya</p>
+  </div>
+
+  <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 120px; background: linear-gradient(to bottom, {{t.bgClear}}, {{t.bg}} 50%); pointer-events: none"></div>
+
+  <div style="position: absolute; left: 16px; right: 16px; bottom: 24px; display: flex; gap: 10px; align-items: center">
+    <label style="flex: 1; height: 60px; border-radius: 30px; background: {{t.card}}; border: 1.5px solid {{t.line}}; box-sizing: border-box; display: flex; align-items: center; padding: 0 20px; color: {{t.muted}}">
+      <input aria-label="Reply to Priya" placeholder="Reply to Priya" style="flex: 1; min-width: 0; border: 0; background: transparent; outline: none; font-family: 'Bitter', serif; font-size: 16px; color: {{t.ink}}">
+    </label>
+    <button class="mx-btn" aria-label="Send" style="width: 60px; height: 60px; border-radius: 30px; border: 0; background: {{t.primary}}; color: {{t.onPrimary}}; display: flex; align-items: center; justify-content: center">
+      <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+    </button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  theme(dark) {
+    return dark ? {
+      bg: '#1A1B1A', bgClear: 'rgba(26,27,26,0)', card: '#262826', ink: '#F4EEDD', muted: '#ADB0AA', line: '#383B37',
+      primary: '#4AA372', primaryDeep: '#F4EEDD', onPrimary: '#141514', onPrimarySoft: 'rgba(20,21,20,0.16)',
+      soft: '#28432F', softInk: '#C9E8D3', avatar: '#2F7D4F', avatarInk: '#F4EEDD'
+    } : {
+      bg: '#F3EDDC', bgClear: 'rgba(243,237,220,0)', card: '#FFFAEE', ink: '#12331F', muted: '#55665A', line: '#E3D9C0',
+      primary: '#2F7D4F', primaryDeep: '#1B4B2F', onPrimary: '#FFFAEE', onPrimarySoft: 'rgba(255,250,238,0.18)',
+      soft: '#D6EDDD', softInk: '#1B4B2F', avatar: '#C9E8D3', avatarInk: '#12331F'
+    };
+  }
+  renderVals() {
+    const dark = this.props.dark ?? false;
+    const pd = this.props.dark ?? false;
+    return {
+      t: this.theme(dark), dark, light: !dark,
+      toggle: () => this.setState({ dark: !dark }),
+      backHref: pd ? 'InboxNight.dc.html' : 'Main.dc.html'
+    };
+  }
+}
+</script>
+</body>
+</html>

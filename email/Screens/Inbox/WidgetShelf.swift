@@ -1,0 +1,279 @@
+import SwiftUI
+
+/// Inbox widget shelf (C3). Page 1: Needs you (wide). Page 2: Unread by account + Bills due,
+/// or one wide Unread by account (Settings → Widgets).
+struct WidgetShelf: View {
+    @AppStorage(Prefs.shelfSecondPage) private var secondPage = ShelfSecondPage.twoSquares
+    @State private var page: Int? = 0
+    /// Page 2 matches page 1's height so the shelf doesn't jump while paging.
+    @State private var pageHeight = WidgetCard<EmptyView>.height
+
+    var body: some View {
+        VStack(spacing: DS.Space.rowGap) {
+            ScrollView(.horizontal) {
+                // Page gap equals the side margin so the next page never peeks in.
+                HStack(alignment: .top, spacing: DS.Space.screenH) {
+                    NeedsYouWidget()
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = max($0, WidgetCard<EmptyView>.height) }
+                        .containerRelativeFrame(.horizontal)
+                        .id(0)
+                    Group {
+                        switch secondPage {
+                        case .twoSquares:
+                            HStack(spacing: DS.Space.inner) {
+                                UnreadByAccountWidget(isWide: false, height: pageHeight)
+                                BillsDueWidget(height: pageHeight)
+                            }
+                        case .oneWide:
+                            UnreadByAccountWidget(isWide: true, height: pageHeight)
+                        }
+                    }
+                    .containerRelativeFrame(.horizontal)
+                    .id(1)
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.viewAligned)
+            .scrollPosition(id: $page)
+            .scrollIndicators(.hidden)
+            .contentMargins(.horizontal, DS.Space.screenH, for: .scrollContent)
+            .padding(.horizontal, -DS.Space.screenH)
+
+            PageDots(count: 2, current: page ?? 0)
+        }
+    }
+}
+
+// MARK: - Needs you (wide) = the hero card
+
+struct NeedsYouWidget: View {
+    @Environment(MailStore.self) private var store
+    @Environment(Router.self) private var router
+    @AppStorage(Prefs.aiSorting) private var aiSorting = true
+
+    var body: some View {
+        let reply = store.needsCount(.reply)
+        let pay = store.needsCount(.pay)
+        let sign = store.needsCount(.sign)
+        let total = reply + pay + sign
+
+        if !aiSorting || store.overnightSorted == nil {
+            pausedCard
+        } else if total == 0 {
+            allClearCard
+        } else {
+            HeroCard {
+                HStack(spacing: DS.Space.rowGap) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: DS.Icon.small, weight: .semibold))
+                    Text("Sorted \(store.overnightSorted ?? 0) new emails overnight")
+                        .textStyle(.label)
+                        .lineLimit(1)
+                }
+                // Only the number rolls; the words stay put.
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    Text(total.formatted())
+                        .contentTransition(.numericText(value: Double(total)))
+                    Text(total == 1 ? " needs you today" : " need you today")
+                        // "need" ⇄ "needs" swaps instantly; a cross-fade would double the words.
+                        .contentTransition(.identity)
+                }
+                .textStyle(.titleS)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(total == 1 ? "1 needs you today" : "\(total) need you today")
+                chips(reply: reply, pay: pay, sign: sign)
+                dropButton
+            }
+        }
+    }
+
+    private func chips(reply: Int, pay: Int, sign: Int) -> some View {
+        // Wraps onto a second line at large Dynamic Type sizes instead of clipping.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: DS.Space.chipGap) { chipButtons(reply: reply, pay: pay, sign: sign) }
+            VStack(alignment: .leading, spacing: DS.Space.chipGap) { chipButtons(reply: reply, pay: pay, sign: sign) }
+        }
+        // Chips snap to their new places (only a new chip fades in), so none slides across another.
+        .transaction { $0.animation = nil }
+    }
+
+    /// A leaving chip goes at once and a new one fades in quickly, so chips never overlap while the
+    /// row reflows after a mailbox switch.
+    private static let chipTransition = AnyTransition.asymmetric(
+        insertion: .opacity.animation(.easeOut(duration: 0.12)),
+        removal: .identity
+    )
+
+    @ViewBuilder
+    private func chipButtons(reply: Int, pay: Int, sign: Int) -> some View {
+        if reply > 0 {
+            Button { open(.reply) } label: { HeroChip(title: "\(reply) to reply") }
+                .buttonStyle(PressableStyle())
+                .transition(Self.chipTransition)
+        }
+        if pay > 0 {
+            Button { open(.pay) } label: { HeroChip(title: pay == 1 ? "1 bill due" : "\(pay) bills due") }
+                .buttonStyle(PressableStyle())
+                .transition(Self.chipTransition)
+        }
+        if sign > 0 {
+            Button { open(.sign) } label: { HeroChip(title: "\(sign) to sign") }
+                .buttonStyle(PressableStyle())
+                .transition(Self.chipTransition)
+        }
+    }
+
+    /// A single item opens directly ("1 bill due" opens that bill); several open the Needs you list.
+    private func open(_ action: NeedsAction) {
+        let matches = store.needsYouMails.filter { $0.needsAction == action }
+        if matches.count == 1, let mail = matches.first {
+            router.openMessage(mail.id, in: [mail.id])
+        } else {
+            withAnimation(DS.Motion.quick) { store.filter.categories = [.needsYou] }
+        }
+    }
+
+    @ViewBuilder
+    private var dropButton: some View {
+        switch store.dropAvailability {
+        case let .start(cards):
+            OnPrimaryButton(title: "Start Morning Drop") { router.showDrop = true } accessory: {
+                CountBadge("\(cards) cards", style: .inline)
+            }
+        case let .resume(left):
+            OnPrimaryButton("Resume Morning Drop · \(left) left") { router.showDrop = true }
+        case .unavailable:
+            EmptyView()
+        }
+    }
+
+    /// C13: AI unavailable → "Sorting paused", fall back to unread counts.
+    private var pausedCard: some View {
+        HeroCard {
+            HStack(spacing: DS.Space.rowGap) {
+                Image(systemName: "pause.circle")
+                    .font(.system(size: DS.Icon.small, weight: .semibold))
+                Text("Sorting paused").textStyle(.label)
+            }
+            Text("\(store.unreadCount(for: .all)) unread").textStyle(.titleS)
+            // TODO(spec): M5 — until mail is classified, AI widgets fall back to unread counts (C13).
+            Text(aiSorting ? "Unread counts until sorting is back." : "Turn AI sorting back on in Settings to see what needs you.")
+                .textStyle(.label)
+        }
+    }
+
+    /// C3.5 "All clear": soft green with a check.
+    private var allClearCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Image(systemName: "checkmark")
+                .font(.system(size: DS.Icon.button, weight: .bold))
+                .frame(width: 44, height: 44)
+                .background(DS.Color.card, in: Circle())
+            Text("Nothing needs you").textStyle(.titleS)
+            Text("Sorted \(store.overnightSorted ?? 0) new emails overnight.").textStyle(.label)
+        }
+        .foregroundStyle(DS.Color.softInk)
+        .padding(DS.Space.cardPadHero)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(DS.Color.soft, in: .ds(DS.Radius.r30))
+    }
+}
+
+// MARK: - Unread by account
+
+struct UnreadByAccountWidget: View {
+    @Environment(MailStore.self) private var store
+    let isWide: Bool
+    let height: CGFloat
+
+    var body: some View {
+        let total = store.unreadCount(for: .all)
+        WidgetCard(fill: .primary, shape: isWide ? .wide : .square, height: height) {
+            WidgetLabel(title: "Unread")
+            Text(total.formatted())
+                .textStyle(.displayXL)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .padding(.top, 6)
+            Spacer(minLength: DS.Space.rowGap)
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(AccountKind.mailAccounts) { account in
+                    let count = store.unreadCount(for: account)
+                    Button {
+                        withAnimation(DS.Motion.quick) { store.selectAccount(account) }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(account.name)
+                                .textStyle(DS.TextStyle.caption.weight(.semibold))
+                                .lineLimit(1)
+                                .frame(width: isWide ? 64 : nil, alignment: .leading)
+                            if isWide {
+                                bar(count: count, total: total)
+                            } else {
+                                Spacer(minLength: 4)
+                            }
+                            Text(count.formatted())
+                                .textStyle(DS.TextStyle.caption.weight(.extraBold))
+                                .monospacedDigit()
+                        }
+                        .frame(minHeight: 22)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(account.name), \(count) unread")
+                }
+            }
+        }
+    }
+
+    private func bar(count: Int, total: Int) -> some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(DS.Color.onPrimarySoft)
+                Capsule()
+                    .fill(DS.Color.onPrimary)
+                    .frame(width: total > 0 ? max(6, proxy.size.width * CGFloat(count) / CGFloat(total)) : 0)
+            }
+        }
+        .frame(height: 6)
+    }
+}
+
+// MARK: - Bills due
+
+struct BillsDueWidget: View {
+    @Environment(MailStore.self) private var store
+    @Environment(Router.self) private var router
+    let height: CGFloat
+
+    var body: some View {
+        Button {
+            withAnimation(DS.Motion.quick) { store.filter.categories = [.bills] }
+        } label: {
+            WidgetCard(fill: .card, height: height) {
+                WidgetLabel(title: "Bills due")
+                if let bill = store.nextBill, let info = bill.bill {
+                    Text(info.amount)
+                        .textStyle(.displayXL)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.4)
+                        .padding(.top, 6)
+                    Spacer(minLength: DS.Space.rowGap)
+                    Text(bill.fromName)
+                        .textStyle(DS.TextStyle.caption.weight(.semibold))
+                        .lineLimit(1)
+                    Text("Due \(info.due)")
+                        .textStyle(.caption)
+                        .foregroundStyle(DS.Color.muted)
+                } else {
+                    Spacer()
+                    Text("Nothing due")
+                        .textStyle(.section)
+                }
+            }
+        }
+        .buttonStyle(PressableStyle())
+    }
+}

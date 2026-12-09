@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Morning Drop</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Bitter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.mx-root>*{flex-shrink:0}
+a{color:inherit;text-decoration:none}
+button{font:inherit;cursor:pointer}
+.mx-btn:focus-visible{outline:3px solid #4AA372;outline-offset:2px}
+</style>
+</helmet>
+<div class="mx-root" style="width: 390px; height: 844px; box-sizing: border-box; position: relative; overflow: hidden; background: {{t.bg}}; color: {{t.ink}}; font-family: 'Bitter', Georgia, serif; padding: 56px 20px 32px; display: flex; flex-direction: column; gap: 16px">
+
+  <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px">
+    <a class="mx-btn" href="{{inboxHref}}" aria-label="Close Morning Drop" style="width: 44px; height: 44px; flex: none; border-radius: 22px; background: {{t.card}}; display: flex; align-items: center; justify-content: center">
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </a>
+    <span style="font-family: 'Archivo Black', sans-serif; font-size: 20px">Morning Drop</span>
+    <span style="min-width: 44px; height: 44px; padding: 0 14px; box-sizing: border-box; border-radius: 22px; background: {{t.card}}; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800">{{progressLabel}}</span>
+  </div>
+  <div aria-hidden="true" style="height: 8px; border-radius: 4px; background: {{t.sunken}}; overflow: hidden">
+    <div style="width: {{progressPct}}; height: 100%; border-radius: 4px; background: {{t.primary}}"></div>
+  </div>
+
+  <sc-if value="{{playing}}" hint-placeholder-val="{{ true }}">
+    <div style="flex: 1; display: flex; flex-direction: column; gap: 24px">
+      <div style="position: relative; flex: 1">
+        <sc-if value="{{hasNext2}}" hint-placeholder-val="{{ true }}">
+          <div style="position: absolute; left: 24px; right: 24px; top: 32px; bottom: -32px; border-radius: 36px; background: {{t.back2}}"></div>
+        </sc-if>
+        <sc-if value="{{hasNext}}" hint-placeholder-val="{{ true }}">
+          <div style="position: absolute; left: 12px; right: 12px; top: 16px; bottom: -16px; border-radius: 36px; background: {{t.back1}}"></div>
+        </sc-if>
+        <article style="position: absolute; inset: 0 0 0 0; border-radius: 36px; background: {{t.card}}; border: 1.5px solid {{t.line}}; padding: 22px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px">
+          <div style="display: flex; align-items: center; gap: 12px">
+            <span style="{{c.avatarStyle}}">{{c.initials}}</span>
+            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+              <span style="font-size: 16px; font-weight: 800">{{c.from}}</span>
+              <span style="font-size: 13px; color: {{t.muted}}">{{c.meta}}</span>
+            </span>
+          </div>
+          <h2 style="margin: 0; font-family: 'Archivo Black', sans-serif; font-weight: 400; font-size: 26px; line-height: 1.1; letter-spacing: -0.3px">{{c.subject}}</h2>
+          <p style="margin: 0; font-size: 16px; line-height: 1.55">{{c.summary}}</p>
+          <div style="margin-top: auto; display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border-radius: 24px; background: {{t.soft}}; color: {{t.softInk}}">
+            <span style="display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 800">
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"/></svg>
+              Suggested: {{c.suggest}}
+            </span>
+            <span style="font-size: 14px; line-height: 1.4">{{c.why}}</span>
+          </div>
+        </article>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding-top: 8px">
+        <sc-for list="{{actions}}" as="a" hint-placeholder-count="4">
+          <button class="mx-btn" onClick="{{a.go}}" aria-label="{{a.aria}}" style="border: 0; background: transparent; color: {{t.ink}}; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; font-family: 'Bitter', serif; font-size: 13px; font-weight: 800">
+            <span style="{{a.circleStyle}}">
+              <sc-if value="{{a.isArchive}}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></sc-if>
+              <sc-if value="{{a.isSnooze}}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></sc-if>
+              <sc-if value="{{a.isReply}}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg></sc-if>
+              <sc-if value="{{a.isKeep}}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></sc-if>
+            </span>
+            {{a.label}}
+          </button>
+        </sc-for>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{done}}" hint-placeholder-val="{{ false }}">
+    <div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center">
+      <div style="width: 104px; height: 104px; border-radius: 52px; background: {{t.primary}}; color: {{t.onPrimary}}; display: flex; align-items: center; justify-content: center">
+        <svg aria-hidden="true" width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+      </div>
+      <h2 style="margin: 0; font-family: 'Archivo Black', sans-serif; font-weight: 400; font-size: 44px; line-height: 1; letter-spacing: -1px">All clear</h2>
+      <p style="margin: 0; font-size: 17px; font-weight: 600; color: {{t.muted}}">5 emails in 1:48</p>
+      <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; width: 100%">
+        <sc-for list="{{tally}}" as="x" hint-placeholder-count="4">
+          <div style="padding: 14px 4px; border-radius: 24px; background: {{t.card}}; display: flex; flex-direction: column; gap: 2px">
+            <span style="font-family: 'Archivo Black', sans-serif; font-size: 26px">{{x.n}}</span>
+            <span style="font-size: 13px; font-weight: 700; color: {{t.muted}}">{{x.label}}</span>
+          </div>
+        </sc-for>
+      </div>
+      <span style="padding: 8px 16px; border-radius: 999px; background: {{t.soft}}; color: {{t.softInk}}; font-size: 15px; font-weight: 800">6-day streak</span>
+      <div style="display: flex; flex-direction: column; gap: 8px; width: 100%; margin-top: 8px">
+        <a class="mx-btn" href="{{inboxHref}}" style="height: 56px; border-radius: 28px; background: {{t.primary}}; color: {{t.onPrimary}}; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 800">Back to inbox</a>
+        <button class="mx-btn" onClick="{{restart}}" style="height: 48px; border-radius: 24px; border: 0; background: transparent; color: {{t.link}}; font-family: 'Bitter', serif; font-size: 15px; font-weight: 800">Run it again</button>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  theme(dark) {
+    return dark ? {
+      bg: '#1A1B1A', card: '#262826', sunken: '#202220', back1: '#2E302D', back2: '#232523', ink: '#F4EEDD', muted: '#ADB0AA', line: '#383B37',
+      primary: '#4AA372', onPrimary: '#141514', soft: '#28432F', softInk: '#C9E8D3', link: '#72BE90'
+    } : {
+      bg: '#F3EDDC', card: '#FFFAEE', sunken: '#E9E1CB', back1: '#E7DFC8', back2: '#DCD3BA', ink: '#12331F', muted: '#55665A', line: '#E3D9C0',
+      primary: '#2F7D4F', onPrimary: '#FFFAEE', soft: '#D6EDDD', softInk: '#1B4B2F', link: '#266540'
+    };
+  }
+  renderVals() {
+    const st = this.state || {};
+    const pd = this.props.dark ?? false;
+    const t = this.theme(pd);
+    const tints = pd ? ['#2F7D4F', '#3A5F8C', '#8A5A2B', '#6B4C8A'] : ['#C9E8D3', '#D3E0F2', '#F3DDC2', '#E4D8F0'];
+    const cards = [
+      { from: 'Daily Deals Digest', initials: 'DD', meta: 'Gmail · 6:02 AM', subject: '48-hour flash sale on everything', summary: 'Another sitewide sale. Nothing tied to anything you bought or saved.', suggest: 'Archive', why: 'You haven’t opened this sender in 3 months.', c: 1 },
+      { from: 'Priya Shah', initials: 'PS', meta: 'Outlook · 9:41 AM', subject: 'Pipeline review moved to Thursday', summary: 'Wants to move the Databricks walkthrough to Thursday at 2 PM and needs an answer today.', suggest: 'Reply', why: 'Draft ready: “Thursday at 2 works for me.”', c: 0 },
+      { from: 'Card Services', initials: 'CS', meta: 'Gmail · 8:15 AM', subject: 'Your statement is ready', summary: 'December statement posted. Payment due December 18.', suggest: 'Snooze', why: 'Bring it back Dec 15, three days before it’s due.', c: 2 },
+      { from: 'Marcus Lee', initials: 'ML', meta: 'Gmail · Yesterday', subject: 'Saturday plans?', summary: 'Asking if you’re free Saturday around 7 with the whole crew.', suggest: 'Keep', why: 'A friend asking a question. Leave it in your inbox.', c: 1 },
+      { from: 'Data Weekly', initials: 'DW', meta: 'iCloud · 5:30 AM', subject: 'Issue 212: Delta Lake 4 deep dive', summary: 'Newsletter. Lead story is on Delta Lake table features.', suggest: 'Keep', why: 'You open about half of these. Saved to read later.', c: 3 }
+    ];
+    const i = st.i || 0;
+    const tally0 = st.tally || { Archive: 0, Snooze: 0, Reply: 0, Keep: 0 };
+    const playing = i < cards.length;
+    const cur = cards[Math.min(i, cards.length - 1)];
+    const c = { ...cur, avatarStyle: `width: 44px; height: 44px; flex: none; border-radius: 22px; display: flex; align-items: center; justify-content: center; font-family: 'Archivo Black', sans-serif; font-size: 15px; background: ${tints[cur.c]}; color: ${pd ? '#F4EEDD' : '#12331F'}` };
+    const defs = [['Archive', 'Archive (swipe left)'], ['Snooze', 'Snooze (swipe up)'], ['Reply', 'Reply (swipe down)'], ['Keep', 'Keep (swipe right)']];
+    const actions = defs.map(([label, aria]) => {
+      const on = label === cur.suggest;
+      return {
+        label, aria,
+        isArchive: label === 'Archive', isSnooze: label === 'Snooze', isReply: label === 'Reply', isKeep: label === 'Keep',
+        go: () => this.setState({ i: i + 1, tally: { ...tally0, [label]: tally0[label] + 1 } }),
+        circleStyle: `width: 64px; height: 64px; border-radius: 32px; display: flex; align-items: center; justify-content: center; box-sizing: border-box; background: ${on ? t.primary : t.card}; color: ${on ? t.onPrimary : t.ink}; border: 1.5px solid ${on ? t.primary : t.line}`
+      };
+    });
+    const tally = [['Archive', 'Archived'], ['Keep', 'Kept'], ['Snooze', 'Snoozed'], ['Reply', 'Replied']].map(([k, label]) => ({ n: tally0[k], label }));
+    return {
+      t, c, actions, tally, playing, done: !playing,
+      hasNext: i + 1 < cards.length, hasNext2: i + 2 < cards.length,
+      progressLabel: playing ? `${i + 1} of ${cards.length}` : 'Done',
+      progressPct: `${Math.round((Math.min(i, cards.length) / cards.length) * 100)}%`,
+      restart: () => this.setState({ i: 0, tally: { Archive: 0, Snooze: 0, Reply: 0, Keep: 0 } }),
+      inboxHref: pd ? 'InboxNight.dc.html' : 'Main.dc.html'
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,72 @@
+import SwiftData
+import SwiftUI
+
+/// Signed out → sign in. Signed in → the app on real mail.
+struct ContentView: View {
+    @State private var session = AppSession()
+    @AppStorage(AppAppearance.storageKey) private var appearance = AppAppearance.system
+
+    var body: some View {
+        Group {
+            if session.isSignedIn {
+                LiveApp()
+                    .id(session.serverURL)
+            } else {
+                SignInView()
+                    .transition(.opacity)
+            }
+        }
+        .animation(DS.Motion.quick, value: session.isSignedIn)
+        #if DEBUG
+        .task {
+            // UI testing: launch with `-devSignInCode <code>` to skip the sign-in screen.
+            if !session.isSignedIn, let code = UserDefaults.standard.string(forKey: "devSignInCode") {
+                try? await session.signInForDevelopment(code: code)
+            }
+        }
+        #endif
+        .environment(session)
+        .onChange(of: appearance, initial: true) { _, value in value.apply() }
+    }
+}
+
+/// Owns the cache and the sync engine for one signed-in session.
+private struct LiveApp: View {
+    @Environment(AppSession.self) private var session
+    @Environment(\.scenePhase) private var scenePhase
+
+    @State private var container = MailCache.container()
+    @State private var engine: SyncEngine?
+
+    /// How often to check for new mail while the app is open (push to the phone arrives in M9).
+    private static let syncInterval = Duration.seconds(30)
+
+    var body: some View {
+        Group {
+            if let engine {
+                RootView(store: engine.store)
+                    .environment(engine)
+            } else {
+                DS.Color.bg.ignoresSafeArea()
+            }
+        }
+        .onAppear {
+            if engine == nil { engine = SyncEngine(session: session, container: container) }
+        }
+        .task(id: scenePhase) {
+            guard scenePhase == .active, let engine else { return }
+            while !Task.isCancelled {
+                await engine.sync()
+                try? await Task.sleep(for: Self.syncInterval)
+            }
+        }
+        .onChange(of: session.isSignedIn) { _, signedIn in
+            if !signedIn { engine?.reset() }
+        }
+    }
+}
+
+#Preview {
+    let _ = DS.Font.registerFonts()
+    ContentView()
+}

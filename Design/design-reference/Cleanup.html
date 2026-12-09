@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cleanup</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Bitter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.mx-root>*{flex-shrink:0}
+a{color:inherit;text-decoration:none}
+button{font:inherit;cursor:pointer}
+.mx-btn:focus-visible{outline:3px solid #4AA372;outline-offset:2px}
+</style>
+</helmet>
+<div class="mx-root" style="width: 390px; height: 844px; box-sizing: border-box; position: relative; overflow: hidden; background: {{t.bg}}; color: {{t.ink}}; font-family: 'Bitter', Georgia, serif; padding: 56px 20px 0; display: flex; flex-direction: column; gap: 16px">
+
+  <div style="display: flex; align-items: flex-end; justify-content: space-between; gap: 12px">
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      <a class="mx-btn" href="{{inboxHref}}" aria-label="Back to inbox" style="width: 44px; height: 44px; border-radius: 22px; background: {{t.card}}; display: flex; align-items: center; justify-content: center">
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+      </a>
+      <h1 style="margin: 0; font-family: 'Archivo Black', 'Arial Black', sans-serif; font-weight: 400; font-size: 44px; line-height: 1; letter-spacing: -1px">Cleanup</h1>
+    </div>
+  </div>
+
+  <div style="border-radius: 30px; background: {{t.primary}}; color: {{t.onPrimary}}; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+    <div style="display: flex; flex-direction: column; gap: 4px">
+      <div style="font-family: 'Archivo Black', sans-serif; font-size: 48px; line-height: 1; letter-spacing: -1px">1,206</div>
+      <div style="font-size: 15px; font-weight: 600">emails you can clear, from 31 senders you never open</div>
+    </div>
+    <div style="display: flex; gap: 8px">
+      <button class="mx-btn" style="flex: 1; height: 48px; border-radius: 24px; border: 0; background: {{t.onPrimary}}; color: {{t.primaryDeep}}; font-family: 'Bitter', serif; font-size: 15px; font-weight: 800">Archive all</button>
+      <button class="mx-btn" style="flex: 1; height: 48px; border-radius: 24px; border: 0; background: {{t.onPrimarySoft}}; color: {{t.onPrimary}}; font-family: 'Bitter', serif; font-size: 15px; font-weight: 800">Review first</button>
+    </div>
+  </div>
+
+  <div role="tablist" aria-label="Cleanup type" style="display: flex; gap: 4px; padding: 4px; border-radius: 26px; background: {{t.sunken}}">
+    <sc-for list="{{tabs}}" as="tab" hint-placeholder-count="3">
+      <button class="mx-btn" role="tab" onClick="{{tab.pick}}" style="{{tab.style}}">{{tab.name}}</button>
+    </sc-for>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 8px">
+    <sc-for list="{{senders}}" as="s" hint-placeholder-count="4">
+      <div style="display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 14px; border-radius: 24px; background: {{t.card}}">
+        <div style="{{s.avatarStyle}}">{{s.initials}}</div>
+        <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+          <span style="font-weight: 800; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{s.name}}</span>
+          <span style="font-size: 13px; color: {{t.muted}}">{{s.meta}}</span>
+        </div>
+        <button class="mx-btn" onClick="{{s.flip}}" style="{{s.btnStyle}}">{{s.label}}</button>
+      </div>
+    </sc-for>
+  </div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  theme(dark) {
+    return dark ? {
+      bg: '#1A1B1A', bgClear: 'rgba(26,27,26,0)', card: '#262826', sunken: '#202220', ink: '#F4EEDD', muted: '#ADB0AA', line: '#383B37',
+      primary: '#4AA372', primaryDeep: '#F4EEDD', onPrimary: '#141514', onPrimarySoft: 'rgba(20,21,20,0.16)',
+      soft: '#28432F', softInk: '#C9E8D3'
+    } : {
+      bg: '#F3EDDC', bgClear: 'rgba(243,237,220,0)', card: '#FFFAEE', sunken: '#E9E1CB', ink: '#12331F', muted: '#55665A', line: '#E3D9C0',
+      primary: '#2F7D4F', primaryDeep: '#1B4B2F', onPrimary: '#FFFAEE', onPrimarySoft: 'rgba(255,250,238,0.18)',
+      soft: '#D6EDDD', softInk: '#1B4B2F'
+    };
+  }
+  renderVals() {
+    const st = this.state || {};
+    const dark = this.props.dark ?? false;
+    const t = this.theme(dark);
+    const tab = st.tab || 'Subscriptions';
+    const tabs = ['Subscriptions', 'Old promos', 'Large'].map(name => {
+      const on = name === tab;
+      return {
+        name, pick: () => this.setState({ tab: name }),
+        style: `flex: 1; height: 44px; border-radius: 22px; border: 0; font-family: 'Bitter', serif; font-size: 13px; font-weight: 800; background: ${on ? t.ink : 'transparent'}; color: ${on ? t.bg : t.muted}`
+      };
+    });
+    const done = st.done || {};
+    const tints = dark ? ['#2F7D4F', '#3A5F8C', '#8A5A2B', '#6B4C8A'] : ['#C9E8D3', '#D3E0F2', '#F3DDC2', '#E4D8F0'];
+    const tintInk = dark ? '#F4EEDD' : '#12331F';
+    const list = [
+      { id: 'a', name: 'Outdoor Supply Co.', initials: 'OS', meta: '212 emails · never opened', c: 2 },
+      { id: 'b', name: 'Daily Deals Digest', initials: 'DD', meta: '184 emails · opened 2%', c: 1 },
+      { id: 'c', name: 'Data Weekly', initials: 'DW', meta: '96 emails · opened 4%', c: 0 },
+      { id: 'd', name: 'Airline Rewards', initials: 'AR', meta: '71 emails · never opened', c: 3 },
+      { id: 'e', name: 'Sneaker Drops', initials: 'SD', meta: '58 emails · never opened', c: 2 }
+    ];
+    const senders = list.map(s => {
+      const off = !!done[s.id];
+      return {
+        ...s,
+        label: off ? 'Unsubscribed' : 'Unsubscribe',
+        flip: () => this.setState({ done: { ...done, [s.id]: !off } }),
+        avatarStyle: `width: 44px; height: 44px; flex: none; border-radius: 22px; display: flex; align-items: center; justify-content: center; font-family: 'Archivo Black', sans-serif; font-size: 14px; background: ${tints[s.c]}; color: ${tintInk}`,
+        btnStyle: `height: 44px; padding: 0 16px; border-radius: 22px; font-family: 'Bitter', serif; font-size: 14px; font-weight: 800; white-space: nowrap; border: ${off ? '0' : '2px solid ' + t.primary}; background: ${off ? t.soft : 'transparent'}; color: ${off ? t.softInk : (dark ? '#72BE90' : t.primary)}`
+      };
+    });
+    const pd = this.props.dark ?? false;
+    return {
+      t, dark, light: !dark, tabs, senders,
+      toggle: () => this.setState({ dark: !dark }),
+      inboxHref: pd ? 'InboxNight.dc.html' : 'Main.dc.html'
+    };
+  }
+}
+</script>
+</body>
+</html>
