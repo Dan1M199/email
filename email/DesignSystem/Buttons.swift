@@ -4,21 +4,60 @@ import SwiftUI
 /// With Reduce Motion on, nothing scales (C11).
 struct PressableStyle: ButtonStyle {
     var scale: CGFloat = DS.Motion.tapScale
+    /// Runs on touch-down, before the tap is known (e.g. prefetching what the tap will open).
+    var onPress: (() -> Void)?
 
     func makeBody(configuration: Configuration) -> some View {
-        PressableBody(configuration: configuration, scale: scale)
+        PressableBody(configuration: configuration, scale: scale, onPress: onPress)
     }
 
     private struct PressableBody: View {
         let configuration: ButtonStyleConfiguration
         let scale: CGFloat
+        let onPress: (() -> Void)?
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
         var body: some View {
             configuration.label
                 .scaleEffect(configuration.isPressed && !reduceMotion ? scale : 1)
                 .animation(DS.Motion.tap, value: configuration.isPressed)
+                .onChange(of: configuration.isPressed) { _, pressed in
+                    if pressed { onPress?() }
+                }
         }
+    }
+}
+
+// MARK: - PressDownButton
+
+/// Acts the moment a finger lands instead of on lift (C11: saves ~100 ms per tap). Only for controls
+/// that never sit in a scroll view, where a touch can't be the start of a scroll: the tab bar. The
+/// press scale and the action start together; VoiceOver activates it as a normal button.
+struct PressDownButton<Label: View>: View {
+    let action: () -> Void
+    @ViewBuilder let label: () -> Label
+
+    @GestureState private var isPressed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        label()
+            .scaleEffect(isPressed && !reduceMotion ? DS.Motion.tapScale : 1)
+            .animation(DS.Motion.tap, value: isPressed)
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .updating($isPressed) { _, pressed, transaction in
+                        if !pressed {
+                            // First touch of this press: act now, on the same frame as the feedback.
+                            transaction.animation = DS.Motion.tap
+                            DispatchQueue.main.async(execute: action)
+                        }
+                        pressed = true
+                    }
+            )
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { action() }
     }
 }
 
@@ -37,6 +76,8 @@ struct IconButton: View {
         Button(action: action) {
             Image(systemName: systemName)
                 .font(.system(size: DS.Icon.button, weight: .semibold))
+                .contentTransition(.symbolEffect(.replace))
+                .animation(DS.Motion.iconSwap, value: systemName)
                 .foregroundStyle(variant == .filled ? DS.Color.onPrimary : DS.Color.ink)
                 .frame(width: DS.Size.iconButton, height: DS.Size.iconButton)
                 .background(variant == .filled ? DS.Color.primary : DS.Color.card, in: Circle())

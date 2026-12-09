@@ -5,11 +5,13 @@ import Observation
 enum Route: Hashable {
     /// `context` is the list the message was opened from, so Archive/Delete can move to the next one.
     /// `zoomSource` is the row's transition ID when the row card should expand into the page (C4.1).
-    case message(id: String, context: [String], prefill: String? = nil, zoomSource: String? = nil)
+    /// `folder` is the folder the list shows, so the Message view's Archive and Delete mean the same.
+    case message(id: String, context: [String], prefill: String? = nil, zoomSource: String? = nil, folder: FolderRef = .inbox)
     case cleanup
     case settings
     case settingsPage(SettingsPage)
-    case account(AccountKind)
+    /// Settings → an account, by `ConnectedAccount.id`.
+    case account(String)
     case addAccount
     case components
 }
@@ -27,9 +29,15 @@ final class Router {
     /// `closeSwitcher` so the title morph knows which name travels.
     var showSwitcher = false
     /// The mailbox the open dropdown was opened from; it's row 1 and stays first until it next opens.
-    var switcherAnchor: AccountKind?
+    var switcherAnchor: MailboxScope?
+    /// The dropdown's page: the mailbox list, or one mailbox's folders (C2.2).
+    var switcherPage = SwitcherPage.mailboxes
     /// Read by the switcher's transitions at the moment they run; not observed.
     @ObservationIgnored let switcherMotion = SwitcherMotion()
+    /// The name ID the title shows, and the name IDs on the open page; kept by the switcher so a close
+    /// from outside (scrim, tab change) can morph back when the title's name is on screen.
+    @ObservationIgnored var switcherTitleID = ""
+    @ObservationIgnored var switcherPageNames: Set<String> = []
     /// Bumped to ask the Inbox to scroll to the top and open the dropdown (long-press on the Inbox tab).
     var switcherOpenRequest = 0
     var showCompose = false
@@ -45,6 +53,8 @@ final class Router {
     var openSwipeID: String?
     /// Messages waiting on a destination or a snooze time; non-empty presents the matching sheet.
     var moveRequest: [String] = []
+    /// The folder the mail in `moveRequest` is shown in (Move takes it out of there).
+    var moveSource = FolderRef.inbox
     var snoozeRequest: [String] = []
 
     /// Bumped to ask a screen to do something once (focus the Ask field, scroll to top).
@@ -58,9 +68,9 @@ final class Router {
         path.append(route)
     }
 
-    func openMessage(_ id: String, in context: [String], prefill: String? = nil, zoomSource: String? = nil) {
+    func openMessage(_ id: String, in context: [String], prefill: String? = nil, zoomSource: String? = nil, folder: FolderRef = .inbox) {
         openSwipeID = nil
-        path.append(.message(id: id, context: context.isEmpty ? [id] : context, prefill: prefill, zoomSource: zoomSource))
+        path.append(.message(id: id, context: context.isEmpty ? [id] : context, prefill: prefill, zoomSource: zoomSource, folder: folder))
     }
 
     func beginSelection(with id: String? = nil) {
@@ -106,8 +116,15 @@ final class Router {
     }
 }
 
+/// The account dropdown's two pages.
+enum SwitcherPage: Hashable {
+    case mailboxes
+    case folders(MailboxScope)
+}
+
 struct ComposeDraft: Equatable {
-    var from = AccountKind.gmail
+    /// The sending account (`ConnectedAccount.id`); empty until Compose picks one.
+    var from = ""
     var to = ""
     var subject = ""
     var body = ""
@@ -125,9 +142,11 @@ struct ComposeDraft: Equatable {
 @Observable
 final class UndoCenter {
     struct Item: Identifiable, Equatable {
+        enum Kind { case success, error }
         let id = UUID()
         let message: String
         let hasUndo: Bool
+        var kind = Kind.success
     }
 
     /// 5 s for single actions, 10 s for bulk actions (C11).
@@ -149,10 +168,20 @@ final class UndoCenter {
 
     /// `commit` runs when the window closes without Undo (M3: the delayed server call).
     func show(_ message: String, duration: Duration, commit: (() -> Void)?, undo: (() -> Void)?) {
+        show(message, kind: .success, duration: duration, commit: commit, undo: undo)
+    }
+
+    /// A failure: `.error` haptic and the toast's warning icon.
+    func showError(_ message: String) {
+        errorCount += 1
+        show(message, kind: .error, duration: Self.single, commit: nil, undo: nil)
+    }
+
+    private func show(_ message: String, kind: Item.Kind, duration: Duration, commit: (() -> Void)?, undo: (() -> Void)?) {
         finishWindow()
         undoAction = undo
         commitAction = commit
-        let item = Item(message: message, hasUndo: undo != nil)
+        let item = Item(message: message, hasUndo: undo != nil, kind: kind)
         current = item
         AccessibilityNotification.Announcement(undo == nil ? message : "\(message). Undo available.").post()
         dismissTask = Task { [weak self] in

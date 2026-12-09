@@ -98,7 +98,8 @@ struct FilterState: Equatable {
 
     var sort = Sort.newest
     var show: Set<Show> = []
-    var accounts: Set<AccountKind> = []
+    /// Account IDs (`ConnectedAccount.id`); empty = the switcher's scope.
+    var accounts: Set<String> = []
     var categories: Set<FilterCategory> = []
     var date = DateRange.any
 
@@ -112,11 +113,11 @@ struct FilterState: Equatable {
         self = FilterState()
     }
 
-    func apply(to mails: [Mail], account: AccountKind) -> [Mail] {
+    func apply(to mails: [Mail], scope: MailboxScope) -> [Mail] {
         let filtered = mails.filter { mail in
             let accountMatch = accounts.isEmpty
-                ? (account == .all || mail.account == account)
-                : accounts.contains(mail.account)
+                ? (scope == .all || scope.accountID == mail.accountID)
+                : accounts.contains(mail.accountID)
             return accountMatch
                 && show.allSatisfy { $0.matches(mail) }
                 && (categories.isEmpty || categories.contains { $0.matches(mail) })
@@ -138,7 +139,8 @@ struct FilterState: Equatable {
         }
     }
 
-    var activeChips: [ActiveChip] {
+    /// `accounts` lists every account in switcher order, for the account chips' names.
+    func activeChips(accounts allAccounts: [ConnectedAccount]) -> [ActiveChip] {
         var chips: [ActiveChip] = []
         if sort != .newest {
             chips.append(.init(id: "sort", title: "Sort: \(sort.title)") { $0.sort = .newest })
@@ -146,8 +148,9 @@ struct FilterState: Equatable {
         for item in Show.allCases where show.contains(item) {
             chips.append(.init(id: "show-\(item.rawValue)", title: item.title) { $0.show.remove(item) })
         }
-        for account in AccountKind.mailAccounts where accounts.contains(account) {
-            chips.append(.init(id: "acct-\(account.rawValue)", title: account.name) { $0.accounts.remove(account) })
+        for account in allAccounts where accounts.contains(account.id) {
+            let id = account.id
+            chips.append(.init(id: "acct-\(id)", title: account.name) { $0.accounts.remove(id) })
         }
         for category in FilterCategory.allCases where categories.contains(category) {
             chips.append(.init(id: "cat-\(category.rawValue)", title: category.title) { $0.categories.remove(category) })

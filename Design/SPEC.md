@@ -155,7 +155,9 @@ Response contract to the app:
 
 | Entity | Key fields |
 |---|---|
-| `Account` | id, provider (gmail/icloud/outlook), label ("Personal"/"Work"), email, colorToken, unreadCount, lastSyncAt, status (ok/needsReauth) |
+| `Account` | id, provider (gmail/icloud/outlook), nickname (optional, user-set), email, colorToken, unreadCount, lastSyncAt, status (ok/needsReauth). Identity is the id, never the provider: two Gmail accounts coexist. Display name = nickname, else the provider name if it's the only one of its kind, else the email's local part ("dan.work"). |
+| `Folder` (server, not cached) | id (role name or Gmail label id), role (inbox/starred/snoozed/sent/drafts/archive/junk/trash, or none for a label), name, path, parentId, unread, total |
+| `FavoriteFolder` (device) | scope (all / account id), folder; shown on the switcher's first page |
 | `Message` | id, accountId, threadId, from (name, email), to, cc, subject, snippet, bodyPlain, bodyHTML, receivedAt, isRead, isPinned, snoozedUntil, hasAttachments, listUnsubscribe, classification (A3 JSON) |
 | `Sender` | email, displayName, messageCount, openRate, lastOpenedAt, lastRepliedAt, isVIP, rule (always category X / always archive / never suggest) |
 | `UserAction` | id, type, messageIds, inverse, createdAt, undoExpiresAt (drives Undo, C11 Toasts) |
@@ -327,7 +329,7 @@ Each screen lists its blocks top to bottom. Screenshot names are in `screens/`.
 6. **BottomBar** with Inbox active.
 
 ### Account switcher dropdown (replaces `04-account-switcher-*.png`)
-An inline dropdown that grows out of the Inbox title; no sheet. Panel: anchored to the title's top-leading corner, width = screen − 40, `card`, `r30`, 1.5 `line`, padding 8. Rows (current first): min 60, `r22`, padding 0×12, gap 12: AccountBadge 36, name in Archivo Black (24 pt), CountBadge 32; current row `soft` + `checkmark` 16 `softInk`. "Manage accounts" row (48, `link`, `gearshape` 16, Bitter ExtraBold 15) 6 pt below. Content below the header dims under `scrim` and scales to 0.98. The `04-account-switcher` PNGs show the retired sheet; C2.2 wins. Full behavior in C2.2.
+An inline dropdown that grows out of the Inbox title; no sheet. Panel: anchored to the title's top-leading corner, width = screen − 40, `card`, `r30`, 1.5 `line`, padding 8. Rows (current first): min 60, `r22`, padding 0×12, gap 12: AccountBadge 36, name in Archivo Black (24 pt), CountBadge 32; current row `soft` + `checkmark` 16 `softInk`; a trailing expander (`chevron.down` in a 32 `bg` circle, 44 target) unfolds that mailbox's folders under its row; favorite folders sit under their mailbox as 48 pt rows. "Manage accounts" row (48, `link`, `gearshape` 16, Bitter ExtraBold 15) 6 pt below. Content below the header dims under `scrim`, scales to 0.96 and blurs 2 pt (C11 speed rules). The `04-account-switcher` PNGs show the retired sheet; C2.2 wins. Full behavior in C2.2.
 
 ### Filter tray (`03-filter-tray-*.png`)
 FloatingSheet, padding 12/20/20, gap 16. Header: "Filter and sort" `heading` + Reset (44 capsule, `card`, `link` 14 ExtraBold). Five groups, each: label 14 ExtraBold `muted`, gap 8, one horizontally scrolling row of Chips bleeding to the sheet edges (content inset 20): Sort by (Newest*, Priority, Oldest, Sender), Show only (Unread, Attachments, Pinned, VIPs), Accounts (Gmail, iCloud, Outlook), Category (Needs you, People, Bills, Receipts, Newsletters, Promos), Date (Any time*, Today, This week, This month). (*) = single-select default. PrimaryButton L "Show 24 emails" with the live count.
@@ -427,7 +429,7 @@ The filter button sits at the bottom-left of every list screen (Inbox, Search re
 | **Long press filter button** | Saved filters: "Work accounts unread", "Bills this month", etc. Save the current filter from the tray with a "Save as…" link (v1.1). |
 | **Rows scroll sideways** | Each chip row scrolls horizontally, so the tray stays ~600 pt tall regardless of option count. |
 
-### C2.2 Account switcher
+### C2.2 Account switcher (mailboxes and folders)
 
 Built for more than three accounts (e.g. two Gmails plus work Outlook), so it can't be a row of pills. The Inbox title *is* the switcher: it always names what you're looking at ("All mail ▾", "Gmail ▾", "Outlook ▾"), and the line above it shows that view's unread count.
 
@@ -435,15 +437,30 @@ Built for more than three accounts (e.g. two Gmails plus work Outlook), so it ca
 
 **Open panel layout**
 - Anchored to the title's top-leading corner. Width = screen width − 40 (20 pt side insets). `card` fill, `r30` (.continuous), 1.5 pt `line` border, padding 8, no shadow.
-- Rows: the current mailbox first, then the rest in account order (All mail, Gmail, iCloud, Outlook; data-driven from `AccountKind`, future accounts append). The order is fixed from the moment the panel opens until it next opens.
-- Row: min height 60, `r22`, horizontal padding 12, HStack gap 12: AccountBadge 36 (account color; "3" / "G" / "i" / "O"), name in Archivo Black (the title's 40 pt Text drawn at 0.6 = 24 pt), trailing CountBadge (unread). Current row: `soft` fill + `checkmark` 16 `softInk` before the count (count `primary`).
+- Rows: the current mailbox first, then the rest in account order (All mail, then each connected account in connection order; data-driven, any number, two of the same provider allowed). The order is fixed from the moment the panel opens until it next opens.
+- Row: min height 60, `r22`, horizontal padding 12, HStack gap 12: AccountBadge 36 (account color; All mail shows the account count, accounts "G" / "i" / "O"), name in Archivo Black (the title's 40 pt Text drawn at 0.6 = 24 pt), trailing CountBadge (unread), or a "Sign in again" outline Tag when the account needs it. Current row: `soft` fill + `checkmark` 16 `softInk` before the count (count `primary`).
+- **Split row.** Tapping the row opens that mailbox's Inbox. A trailing expander (32 pt `bg` circle, 44 × 60 target) unfolds the mailbox's **folders** directly under its row; long-pressing the row (0.4 s) does the same. One mailbox is unfolded at a time.
+- **Expanders** (mailbox rows and parent labels) all follow the title chevron: `chevron.down` while folded, rotating 180° to point up while open, on the same spring as the unfold. Reduce Motion: the rotation snaps with the 150 ms cross-fade.
+- **Favorites.** Under each mailbox, its favorite folders: 48 pt rows indented 16, folder icon, name at 0.45 (18 pt), count. Tap opens the folder; context menu "Remove from favorites".
 - Last row "Manage accounts": `gearshape` 16 + Bitter ExtraBold 15, `link`, height 48, 6 pt above it. Opens Settings → Accounts (adding and managing accounts live only there).
-- Behind the panel, everything below the header row stays in place under the `scrim` (0 → 100%) and scales to 0.98 anchored at the top. The bottom bar and its fade dim with it.
+- Behind the panel, everything below the header row stays in place under the `scrim` (0 → 100%), scales to 0.96 anchored at the top and blurs 2 pt. The bottom bar and its fade dim with it.
 - The chevron (32 pt `card` circle) stays on top of the panel and rotates 0° → 180° open, back when closed.
 
-**The morph.** One `@Namespace`: `"accountName.<accountID>"` ties each row's name to the title; `"accountPanel"` ties the panel background to the title's hit area. Every name is the same Text at the title size (Archivo Black 40); rows lay it out at 0.6. The visible text scales to fill its frame, so matched geometry interpolates scale and position; fonts never swap or cross-fade.
+**Unfolded folders** (inline accordion; no second page): the folder list is revealed from the top edge down while every row below it is pushed down and the card grows, all on `folderExpand` (spring 0.46 / 0.94), so the reveal edge, the pushed rows and the card edge move as one. Folding reverses it. Rows are not faded, only revealed (Reduce Motion: 150 ms cross-fade). The unfolded mailbox's favorites are hidden (they're in the list). If the panel then needs to scroll, it scrolls the mailbox row to the top.
+- Folder rows sit one indent (16) in from the mailbox row.
+- Role folders in fixed order: Inbox, Starred, Snoozed, Sent, Drafts, Archive, Junk, Trash. Row 48 pt, `r22`: icon 16 `muted` in a 36 column, name in Archivo Black at 0.45, count trailing (unread for Inbox / Junk / labels, total for Drafts / Snoozed, none for Sent / Archive / Trash). Current folder: `soft` fill + checkmark.
+- **All mail** shows the same roles, each combining every account (counts summed, lists merged newest first; each row keeps its account tag). Labels are per account, so All mail has none.
+- An account then shows a "Labels" GroupLabel and its Gmail labels as a tree (child labels "Work/Clients" indent 16 per level; a parent gets a chevron that folds its children). Last row "+ New label" (`link`).
+- Long lists scroll inside the card; the card stops 120 pt above the bottom of the screen (measured from where the title sits). Swipe up to close works whenever the rows don't scroll.
+- Context menu on a folder: Add to / Remove from favorites (not on Inbox). On a label also: New label inside…, Rename… (children move with it), Delete label (confirmation: "Its mail stays in your other folders. Labels inside it stay too."). System folders can't be renamed or deleted. Name clashes show "A label with that name already exists".
+- Loading labels: spinner + "Loading labels"; failure: the error + "Try again".
+- Picking a folder: its row name flies into the title (the title becomes "Sent", the subline "Gmail · 12 unread" / "All mail · 3 drafts"); Inbox shows the mailbox name instead, so it cross-fades. The panel reopens with that mailbox unfolded while a non-Inbox folder is showing.
 
-**Open** (tap the title): `.selection` haptic → the panel background grows from the title's frame to its full frame and the current mailbox's name moves from the title into row 1 (40 → 24), both on `accountMorph`. Other rows start at row 1's position, 12 pt higher, transparent, and slide down into their slots, 30 ms apart. Scrim and 0.98 scale over 250 ms ease-out. About 350–400 ms total, all interruptible.
+**Folder views.** Inbox and Snoozed come from the local cache. Every other folder is read from the server when opened (`GET /v1/folders/{folder}/messages`, 50 per page, loads more as the end scrolls into view): skeleton rows first, then the list under "N emails"; an empty folder shows its own empty state (e.g. Junk "No junk. Nothing suspicious got through."); a failed page keeps what's shown and offers Try again. Pull to refresh reloads the folder and its counts. Outside the Inbox: no widget shelf, no hero card, no Priority section. Row actions follow the folder (C4.2 "Folder-aware actions").
+
+**The morph.** One `@Namespace`: `"box.<scope>"` ties each mailbox row's name to the title and `"folder.<scope>.<folder>"` each folder or favorite row's; `"accountPanel"` ties the panel background to the title's hit area. Every name is the same Text at the title size (Archivo Black 40); rows lay it out at 0.6. The visible text scales to fill its frame, so matched geometry interpolates scale and position; fonts never swap or cross-fade.
+
+**Open** (tap the title): `.selection` haptic → the panel background grows from the title's frame to its full frame and the current mailbox's name moves from the title into row 1 (40 → 24), both on `accountMorph`. Other rows start at row 1's position, 12 pt higher, transparent, and slide down into their slots, 30 ms apart. Scrim, 0.96 scale and blur over 120 ms ease-out (`dim`). About 350 ms total, all interruptible.
 
 **Pick a row**: `.selection` haptic; the row presses to 0.97. Its name flies up into the title and scales 24 → 40 while the other rows fold back up toward the title (bottom first, 20 ms apart, −12 pt, fading) and the background shrinks into the title. At the same moment the mailbox switches: the filter applies immediately from the local cache (no spinner); the message list slides 24 pt + fades in from the trailing edge if the new mailbox is later in the order, the leading edge if earlier; the subline and hero-card numbers roll (`.numericText()`). The selection persists, so the app reopens on the last mailbox.
 
@@ -451,11 +468,11 @@ Built for more than three accounts (e.g. two Gmails plus work Outlook), so it ca
 
 **Other ways in**
 - **Long-press the Inbox tab**: the Inbox scrolls to the top, then the same dropdown opens. Tapping the compact (scrolled) title does the same.
-- **Swipe the title** left/right (no dropdown): next / previous mailbox. The title name slides out and in (24 pt + opacity), the list slides the same way, `.selection` haptic per step.
+- **Swipe the title** left/right (no dropdown): next / previous mailbox, keeping a system folder (Sent → the next mailbox's Sent; a label falls back to that mailbox's Inbox). The title name slides out and in (24 pt + opacity), the list slides the same way, `.selection` haptic per step.
 - **Several accounts at once**: the Filter tray's Accounts chips; the title reads "2 accounts ▾" using the same title slide.
 - A widget tap that targets one account switches the title too, so the header never lies about what's shown.
 
-**Rules**: every animation is state-driven and interruptible (tapping mid-animation reverses, never snaps or queues); staggers are per-row animation delays, not timers. Input is never blocked; rows are tappable as soon as they're visible. **Reduce Motion**: no scale, offset or matched-geometry movement; the panel, rows and the content swap cross-fade in 150 ms; haptics stay. **Dynamic Type**: rows grow; at accessibility sizes the name gets its own line with badge and count below. **VoiceOver**: the title reads "Showing All mail, 24 unread" with the hint "Double-tap to switch mailbox."; opening announces "Mailboxes, menu" and moves focus to the current row; rows are buttons (the current one also selected); the escape gesture closes.
+**Rules**: every animation is state-driven and interruptible (tapping mid-animation reverses, never snaps or queues); staggers are per-row animation delays, not timers. Input is never blocked; rows are tappable as soon as they're visible. **Reduce Motion**: no scale, offset or matched-geometry movement; the panel, rows and the content swap cross-fade in 150 ms; haptics stay. **Dynamic Type**: rows grow; at accessibility sizes the name gets its own line with badge and count below. **VoiceOver**: the title reads "Showing All mail, 24 unread" (in a folder: "Showing Sent in Gmail, 0 unread") with the hint "Double-tap to switch mailbox or folder."; opening announces "Mailboxes, menu" and moves focus to the current row; rows are buttons (the current one also selected) with a "Show folders" / "Hide folders" action; the expander reads "<name> folders, collapsed/expanded"; the escape gesture folds an unfolded mailbox first, then closes.
 
 **Account colors**: each account keeps one badge color everywhere (dropdown, settings, the account tag on rows), always with its name beside it, never color alone.
 
@@ -575,6 +592,19 @@ Two directions, two stages each. **Short swipe** reveals the buttons; **full swi
 - On commit: row slides out, list closes the gap (250 ms), **Undo toast** appears above the tab bar for 5 s.
 - Swiping one row closes any other open row.
 - Swipe on the Priority spotlight widget = same actions as a row.
+
+**Folder-aware actions.** The Archive slot (swipe, message bar, long-press menu) means "take it out of here", so it changes with the folder. Undo always restores the exact previous labels.
+
+| Folder | Archive slot becomes | Delete | Snooze | Row leaves the list? |
+|---|---|---|---|---|
+| Inbox, Starred | Archive | Trash | yes | yes (Starred: only when unstarred) |
+| Sent, Drafts, Archive | Archive only if the mail is also in the Inbox | Trash | yes | Archive: no; Trash: yes |
+| Label | Remove label (`tag.slash`) | Trash | yes | yes |
+| Junk | Not junk (back to Inbox) | Trash | no | yes |
+| Trash | Restore (back to Inbox) | hidden: no "Delete forever" | no | yes |
+| Snoozed | hidden (Unsnooze is in the menu) | Trash | Snooze again | yes |
+
+Move from a folder removes that folder's label (from a label: that label; from Junk/Trash: out of it). In Sent and Drafts rows show the recipient instead of the sender. TODO(spec): "Delete forever" and "Empty trash" need Gmail's full-access scope; not offered.
 
 ### C4.3 Long press ("hold for more")
 
@@ -725,21 +755,46 @@ A once-a-day triage ritual: overnight mail as a stack of cards you flick through
 | Unsubscribe success | `.success` |
 | Priority takeover arrives (app open) | `.success` |
 | Error (send failed, sync failed) | `.error` |
+| Confirmation toast without Undo (label created, renamed, account named) | `.success`, with the toast icon's pulse |
 | End of list when paging messages | `.impact(.rigid)` soft |
 
 ### Motion tokens
 
 | Token | Value | Use |
 |---|---|---|
-| `tap` | 100 ms ease-out, scale 0.97–0.98 | Pressed state |
-| `quick` | 200 ms | Toasts, chips, toggles |
-| `standard` | spring(response 0.35, damping 0.85) | Row exit, card expand, sheets |
-| `emphasis` | spring(response 0.45, damping 0.7) | Priority takeover drop-in, cleanup count-down |
-| `accountMorph` | spring(response 0.38, damping 0.86); rows stagger 30 ms opening, 20 ms closing (reverse order) | Account dropdown: title ⇄ panel morph, row slides, mailbox content swap |
-| `dim` | 250 ms ease-out | Scrim and 0.98 content scale behind the account dropdown |
+| `tap` | spring(response 0.16, damping 0.8), scale 0.97–0.98, on touch-down | Pressed state |
+| `quick` | spring(response 0.25, damping 0.9) | Toasts, chips, toggles |
+| `standard` | spring(response 0.32, damping 0.86) | Row exit, card expand, sheets |
+| `emphasis` | spring(response 0.35, damping 0.7) | Priority takeover drop-in, cleanup count-down |
+| `accountMorph` | spring(response 0.34, damping 0.86); rows stagger 30 ms opening, 20 ms closing (reverse order) | Account dropdown: title ⇄ panel morph, row slides, mailbox content swap |
+| `folderExpand` | spring(response 0.35, damping 0.94) | Switcher: a mailbox's folders (or a label's children) unfolding and folding, with the card edge and expander chevrons |
+| `dim` | 120 ms ease-out | Scrim, 0.96 scale and 2 pt blur behind the switcher, sheets and the avatar menu |
+| `pulse` | spring(response 0.35, damping 0.6), scale 1 → 1.15 → 1 | Success: toast icon, refresh checkmark |
+| `iconSwap` | 200 ms ease-out, `.symbolEffect(.replace)` / `.blurReplace` | Any icon that changes (bar buttons, swipe pills, refresh spinner → result) |
+| `frequent` | spring(response 0.18, damping 0.95) | A sheet or menu after its first 2 opens |
+| `shimmer` | 1.1 s sweep, repeating; static under Reduce Motion | Skeleton placeholders |
 | `accountFades` | Rows below row 1 fade in 180 ms after a 60 ms delay (+ the 30 ms stagger), once clear of row 1; row 1's fill and badge wait 150 ms so the travelling name passes first. Closing: fills, badges, counts and non-travelling names fade out together in 60 ms; the card stays solid while it shrinks and fades over its last 160 ms. Hero-card chips snap to place; only a new chip fades in. | Keeps the dropdown free of overlapping text at any frame rate |
 
 - **Reduce Motion on:** springs become 150 ms cross-fades; no scaling; page-turns become fades.
+
+### Speed rules (Dec 9; from `Speed.md`)
+
+The app should feel instant. Every tap shows feedback within 100 ms and a full response within 400 ms; nothing waits for the network to change the screen.
+- **Motion budget:** every animation is a spring of 0.35 s or less (pure opacity fades may ease out); nothing linear; nothing blocks the main thread.
+- **Touch-down:** press feedback starts on touch-down everywhere (`PressableStyle`). Controls outside scroll views act on touch-down too (`PressDownButton`: the tab bar). In lists the tap still opens on lift, but touch-down starts prefetching what it will open.
+- **Optimistic:** mail actions, favorites, label create / rename / delete and account names change on screen at once; the server confirms in the background and a failure restores the previous state with an error toast.
+- **Success pulse:** confirmations pulse their icon (`pulse`) with `.success`; errors use `showError` (warning icon + `.error`).
+- **No spinners for content:** loading content shows skeletons in its final layout with `shimmer` (message rows, folder pages and their next page, label rows in the switcher, Move sheet labels, message body, Ask). The pull-to-refresh capsule keeps its spinner (it reports a process, not content) and blurs it into the result icon.
+- **Cached first:** the inbox opens from the SwiftData cache; folder lists (with counts) are cached on disk; folder pages are cached for the session; a reload keeps the cached rows on screen instead of showing a skeleton.
+- **Prefetch:** message bodies download as rows come into view (latest 10, two at a time) and immediately on touch-down; a folder's first page starts loading when a finger lands on it in the switcher; folder pages request the next page 8 rows before the end.
+- **Shared element:** a row zooms into its message (`matchedTransitionSource` + `.zoom`).
+- **Icons:** icon changes blur-replace (`iconSwap`), never hard-swap.
+- **Reveals:** unfolding content is revealed with a mask from its top edge, not faded (switcher folders, label children).
+- **Stage focus:** the switcher, sheets and the avatar menu dim the screen under `scrim` instantly (`dim`), scale it to 0.96 and blur it 2 pt; what's behind doesn't take taps; tap outside or swipe to dismiss.
+- **Rubber band:** scrolling keeps its bounce; a sheet dragged upward gives a little and springs back (`DS.Motion.rubberBand`) instead of stopping dead.
+- **Frequency of use:** sheets and the avatar menu use their full spring for the first 2 opens, then `frequent`. TODO(spec): the switcher keeps its full morph every time (it carries meaning: where the name goes).
+- **Fitts:** every target is at least 44 pt (the toast's Undo included); tab slots are full-width targets.
+- N/A today: remote images (avatars are initials; email images live in the email's web view) and as-you-type search (Ask answers on submit; a second question can't start until the first is answered, so there are no stale results).
 - **Frame rate:** the app opts in to 120 Hz on ProMotion iPhones (`CADisableMinimumFrameDurationOnPhone`). Per-frame values (scroll offset, pull distance, row frames) live outside view state so scrolling and gestures never re-render whole screens.
 
 ### Toasts
@@ -747,6 +802,7 @@ A once-a-day triage ritual: overnight mail as a stack of cards you flick through
 - Rounded pill above the tab bar, ink background with cream text (inverted per theme).
 - Format: "Archived · Undo". One at a time; a new one replaces the old (old action stays done).
 - 5 s default; 10 s for bulk actions.
+- A leading icon: `checkmark.circle.fill` (`soft`) that pulses once on success, `exclamationmark.circle.fill` on errors. Undo is a 44 pt target.
 
 ---
 
@@ -757,6 +813,8 @@ A once-a-day triage ritual: overnight mail as a stack of cards you flick through
 | Message row | default, pressed, unread (bold + dot), read, selected, swiping (reveal / armed), pinned, snoozed, sending, failed to send |
 | Widget | loading, normal, all clear, stale, error, edit mode, takeover |
 | Inbox list | loading (skeleton rows), normal, empty ("Inbox zero" positive state), offline (banner + cached mail), filtered-empty ("No iCloud mail") |
+| Folder list | loading (skeleton rows), normal, loading more (spinner footer), empty (per-folder copy), failed (Try again card / footer) |
+| Switcher | mailboxes, folders, labels loading, labels failed, account needs sign-in (Tag), label create / rename / delete (alert, confirmation, error toast) |
 | Message view | loading body, loaded, images blocked (tap to load), attachment downloading |
 | Unsubscribe button | idle, working, done, failed ("Couldn't unsubscribe — open the link instead") |
 | Cleanup card | suggestions, running (progress), done (celebration), nothing to clean |
@@ -859,6 +917,8 @@ The app runs on real mail through the backend (`backend/`, see its README). Mock
 **Design changes made after M2** (all reflected in this spec):
 - **Tokens:** new Day `bg` / `card`; 14 swipe fill/text tokens replace `destructive`; one `SwipeAction` enum owns each action's color, icon and label (B1, C4.2, D1).
 - **Account switcher:** the bottom sheet is replaced by an inline dropdown that morphs out of the Inbox title (B5 Inbox, C2.2, C11 `accountMorph` / `dim` / `accountFades`). Code: `Features/Inbox/AccountSwitcher.swift`.
+- **Speed pass (Dec 9):** C11 "Speed rules": tighter springs, touch-down tabs, body and folder prefetch, skeletons for every content load, cached folder lists, success pulse + blurred icon swaps, focus staging (0.96 + blur) behind sheets and menus, rubber-band sheets, use-based animation, optimistic label and account edits.
+- **Mailboxes and folders (Dec 9):** the switcher gains a folders page per mailbox (split row: tap = Inbox, › or long press = folders), combined All mail folders, Gmail labels as a tree with create / rename / delete, favorite folders on page one, folder views read from the server with paging, folder-aware actions (C4.2), account nicknames (Settings → account → Name), and several accounts per provider (accounts are identified by id). Backend: `/v1/accounts/{id}/folders` (+ POST/PATCH/DELETE), `/v1/folders/{folder}/messages`, `PATCH /v1/accounts/{id}`, actions carry `from_label_id`; migration `7c1e2f9a4b10`.
 - **Message view:** rebuilt to `message-view-mockup.png`: the email renders as sent in a fitted, light-pinned WKWebView under a floating header pill (expands into details + Summary) and a floating action bar; it grows to the screen edges as you scroll (B5 Message, C5). Reply now opens the compose sheet; the inline reply bar is gone.
 - **Performance:** 120 Hz opt-in (`CADisableMinimumFrameDurationOnPhone`); per-frame scroll values live outside view state; email web views are pre-warmed and reused (C11).
 

@@ -55,7 +55,7 @@ struct LaterView: View {
         let row = MessageRowData(
             sender: item.toName, email: item.toEmail, initials: item.initials,
             time: "Sent \(item.daysWaiting)d ago", subject: item.subject, snippet: item.snippet,
-            category: "No reply in \(item.daysWaiting) days", account: item.account
+            category: "No reply in \(item.daysWaiting) days", accountName: item.account.name
         )
         return MessageRow(message: row) {
             Button {
@@ -174,7 +174,8 @@ struct ComposeView: View {
         @Bindable var router = router
         let hasRecipient = !router.composeDraft.to.trimmingCharacters(in: .whitespaces).isEmpty
         // Live mail sends from a connected account; preview data has none and never sends.
-        let canSend = hasRecipient && (store.sync == nil || store.connectedAccount(router.composeDraft.from) != nil)
+        let sender = store.account(id: router.composeDraft.from) ?? store.connectedAccounts.first
+        let canSend = hasRecipient && (store.sync == nil || sender != nil)
 
         VStack(alignment: .leading, spacing: DS.Space.stack) {
             HStack {
@@ -188,13 +189,18 @@ struct ComposeView: View {
             }
 
             Menu {
-                ForEach(fromAccounts) { account in
-                    Button(account.name) { router.composeDraft.from = account }
+                ForEach(store.connectedAccounts) { account in
+                    Button {
+                        router.composeDraft.from = account.id
+                    } label: {
+                        Text(account.name)
+                        Text(account.email)
+                    }
                 }
             } label: {
                 HStack(spacing: DS.Space.rowGap) {
-                    AccountBadge(account: router.composeDraft.from, diameter: 28)
-                    Text("From \(store.address(for: router.composeDraft.from))")
+                    AccountBadge(account: sender?.kind ?? .gmail, diameter: 28)
+                    Text("From \(sender?.email ?? "no account")")
                         .textStyle(DS.TextStyle.label.weight(.bold))
                     Image(systemName: "chevron.down")
                         .font(.system(size: 12, weight: .heavy))
@@ -205,7 +211,7 @@ struct ComposeView: View {
                 .frame(minHeight: DS.Size.minHit)
                 .background(DS.Color.card, in: Capsule())
             }
-            .accessibilityLabel("From \(router.composeDraft.from.name)")
+            .accessibilityLabel("From \(sender?.name ?? "no account")")
 
             field("To", text: $router.composeDraft.to, field: .to)
                 .textContentType(.emailAddress)
@@ -225,16 +231,17 @@ struct ComposeView: View {
         }
         .padding(DS.Space.screenH)
         .background(DS.Color.bg)
-        .onAppear { if !router.composeDraft.hasContent { focusedField = .to } }
+        .onAppear {
+            if !router.composeDraft.hasContent { focusedField = .to }
+            // Default sender: the account the Inbox shows, else the first one.
+            if store.account(id: router.composeDraft.from) == nil {
+                router.composeDraft.from = store.mailbox.scope.accountID ?? store.connectedAccounts.first?.id ?? ""
+            }
+        }
         .onDisappear {
             // Swipe down keeps the draft (C7).
             if !sent && router.composeDraft.hasContent { toasts.show("Draft saved") }
         }
-    }
-
-    /// Connected accounts (live), or every mailbox (preview data).
-    private var fromAccounts: [AccountKind] {
-        store.sync == nil ? AccountKind.mailAccounts : store.connectedAccounts.map(\.kind)
     }
 
     /// C7: the sheet closes, "Sending…" shows with Undo for 5 s, and the email only goes out once that
@@ -256,8 +263,7 @@ struct ComposeView: View {
                     toasts.show("Sent")
                 } catch {
                     if !router.composeDraft.hasContent { router.composeDraft = draft }
-                    toasts.signalError()
-                    toasts.show("Couldn't send · draft saved")
+                    toasts.showError("Couldn't send · draft saved")
                 }
             }
         }, undo: { [router] in

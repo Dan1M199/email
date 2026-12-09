@@ -3,6 +3,8 @@ import SwiftUI
 extension EnvironmentValues {
     /// Namespace for the row → Message zoom transition (C4.1). Set by RootView.
     @Entry var zoomNamespace: Namespace.ID?
+    /// The folder a message list shows; decides what Archive, Delete and Move mean (C4.2).
+    @Entry var mailFolder: FolderRef = .inbox
 }
 
 /// A message row with every C4 interaction: tap, avatar tap to select, swipe pills,
@@ -21,6 +23,7 @@ struct MailListRow: View {
     @Environment(UndoCenter.self) private var undo
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.zoomNamespace) private var zoomNamespace
+    @Environment(\.mailFolder) private var folder
     @AppStorage(Prefs.swipeLeft) private var swipeLeft = SwipeAction.defaultLeft
     @AppStorage(Prefs.swipeRight) private var swipeRight = SwipeAction.defaultRight
     @AppStorage(Prefs.swipeLeftShort) private var swipeLeftShort = SwipeAction.defaultLeftShort
@@ -28,7 +31,12 @@ struct MailListRow: View {
     @AppStorage(Prefs.swipeRightShort) private var swipeRightShort = SwipeAction.defaultRightShort
 
     private var actions: MailActions {
-        MailActions(store: store, undo: undo, router: router, reduceMotion: reduceMotion)
+        MailActions(store: store, undo: undo, router: router, reduceMotion: reduceMotion, folder: folder)
+    }
+
+    /// Sent and Drafts name who it's to.
+    private var showsRecipient: Bool {
+        folder == .role(.sent) || folder == .role(.drafts)
     }
 
     private var isSelected: Bool { router.selectedIDs.contains(mail.id) }
@@ -52,10 +60,12 @@ struct MailListRow: View {
 
     private var rowButton: some View {
         Button(action: tap) {
-            MessageRow(message: mail.rowData, isSelected: isSelected)
+            MessageRow(message: mail.rowData(accountName: store.accountName(id: mail.accountID), showsRecipient: showsRecipient), isSelected: isSelected)
                 .modifier(ZoomSource(id: zoomID, namespace: zoomNamespace))
         }
-        .buttonStyle(PressableStyle(scale: 0.98))
+        .buttonStyle(PressableStyle(scale: 0.98) { store.sync?.prefetchBody(mail.id, urgent: true) })
+        // Prefetch before the tap: the body downloads while the row is on screen.
+        .onAppear { store.sync?.prefetchBody(mail.id) }
         .overlay(alignment: .topLeading) {
             if allowsSelection { avatarHitArea }
         }
@@ -88,7 +98,8 @@ struct MailListRow: View {
         if router.isSelecting {
             withAnimation(DS.Motion.quick) { router.toggleSelection(mail.id) }
         } else {
-            router.openMessage(mail.id, in: context, zoomSource: zoomID)
+            // TODO(spec): drafts open read-only until editing drafts is specified (C7).
+            router.openMessage(mail.id, in: context, zoomSource: zoomID, folder: folder)
         }
     }
 
@@ -126,11 +137,27 @@ struct MailListRow: View {
         return list.filter { seen.insert($0).inserted }
     }
 
+    /// The slot as this folder means it (Archive → Restore in Trash), or nil when it doesn't apply here.
     private func pill(_ action: SwipeAction) -> SwipePill? {
-        if action == .unsubscribe && !mail.hasListUnsubscribe { return nil }
+        var title = action.label(for: mail)
+        var icon = action.icon(for: mail)
+        var removesRow = action.removesRow
+        switch action {
+        case .archive, .delete:
+            guard let resolved = action == .archive ? folder.archiveAction(for: mail) : folder.deleteAction(for: mail) else { return nil }
+            title = resolved.title
+            icon = resolved.systemImage
+            removesRow = resolved.leavesList
+        case .unsubscribe:
+            if !mail.hasListUnsubscribe || folder != .inbox { return nil }
+        case .snooze:
+            if !folder.allowsSnooze { return nil }
+        case .toggleRead, .pin, .move:
+            break
+        }
         return SwipePill(
-            id: action.rawValue, title: action.label(for: mail), systemImage: action.icon(for: mail),
-            fill: action.fill, foreground: action.textColor, removesRow: action.removesRow
+            id: action.rawValue, title: title, systemImage: icon,
+            fill: action.fill, foreground: action.textColor, removesRow: removesRow
         ) { [actions, mail] in
             actions.perform(action, on: mail)
         }
@@ -247,5 +274,38 @@ struct MailPreviewCard: View {
         .padding(DS.Space.cardPadAnswer)
         .frame(width: DS.Size.previewWidth, alignment: .leading)
         .background(DS.Color.card)
+    }
+}
+
+// MARK: - Skeleton row
+
+/// A loading message row (C12 "loading (skeleton rows)"): the row's shape with soft bars, pulsing gently.
+struct SkeletonMailRow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(alignment: .top, spacing: DS.Space.inner) {
+            Circle()
+                .fill(DS.Color.sunken)
+                .frame(width: DS.Size.avatarRow, height: DS.Size.avatarRow)
+            VStack(alignment: .leading, spacing: DS.Space.rowGap) {
+                bar(width: 120, height: 14)
+                bar(width: nil, height: 12)
+                bar(width: 180, height: 12)
+            }
+            .padding(.top, 4)
+        }
+        .padding(.vertical, DS.Space.rowPadV)
+        .padding(.horizontal, DS.Space.rowPadH)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(DS.Color.card, in: .ds(DS.Radius.r24))
+        .shimmer()
+    }
+
+    private func bar(width: CGFloat?, height: CGFloat) -> some View {
+        Capsule()
+            .fill(DS.Color.sunken)
+            .frame(width: width, height: height)
+            .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
     }
 }

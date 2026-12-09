@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import json
 import logging
 import uuid
 
@@ -9,7 +11,7 @@ from sqlalchemy import select
 from ..gmail import oauth, sync
 from ..gmail.client import GmailError
 from ..models import Account, Message
-from ..schemas import AccountOut, ActionIn, ActionOut, BodyOut, MessageOut, SendIn, SendOut, SyncOut
+from ..schemas import AccountOut, ActionIn, ActionOut, BodyOut, FolderPageOut, MessageOut, SendIn, SendOut, SyncOut
 from ..security import AppSettings, CurrentUser, DBSession
 
 log = logging.getLogger(__name__)
@@ -103,7 +105,9 @@ async def action(body: ActionIn, user: CurrentUser, session: DBSession, settings
     if body.op in ("move", "unmove") and not body.label_id:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Move needs `label_id`")
     try:
-        updated = await sync.apply_action(session, user.id, body.op, body.ids, settings, body.until, body.label_id)
+        updated = await sync.apply_action(
+            session, user.id, body.op, body.ids, settings, body.until, body.label_id, body.from_label_id
+        )
     except oauth.ReauthRequired as error:
         raise HTTPException(status.HTTP_409_CONFLICT, "needs_reauth") from error
     except (GmailError, httpx.HTTPError) as error:
@@ -112,6 +116,70 @@ async def action(body: ActionIn, user: CurrentUser, session: DBSession, settings
     rows = await session.execute(select(Account.id, Account.provider).where(Account.user_id == user.id))
     providers = dict(rows.all())
     return ActionOut(messages=[MessageOut.of(message, providers[message.account_id]) for message in updated])
+
+
+ROLES = {role for role, _ in sync.FOLDER_ROLES}
+
+
+def _decode_cursor(cursor: str | None) -> dict[str, str] | None:
+    if not cursor:
+        return None
+    try:
+        data = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+        return {str(key): str(value) for key, value in data.items()}
+    except (ValueError, AttributeError) as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Bad cursor") from error
+
+
+def _encode_cursor(tokens: dict[str, str]) -> str | None:
+    if not tokens:
+        return None
+    return base64.urlsafe_b64encode(json.dumps(tokens).encode()).decode().rstrip("=")
+
+
+@router.get("/folders/{folder}/messages", response_model=FolderPageOut)
+async def folder_messages(
+    folder: str,
+    user: CurrentUser,
+    session: DBSession,
+    settings: AppSettings,
+    account_id: uuid.UUID | None = None,
+    cursor: str | None = None,
+    limit: int = Query(30, ge=1, le=100),
+) -> FolderPageOut:
+    """One page of a folder for one account, or of a role (Sent, Trash…) across every account
+    (All mail). Pages from several accounts are merged newest first."""
+    if account_id is None and folder not in ROLES:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "A label needs `account_id`")
+    query = select(Account).where(Account.user_id == user.id, Account.status == "ok")
+    if account_id is not None:
+        query = query.where(Account.id == account_id)
+    accounts = {str(account.id): account for account in (await session.execute(query)).scalars()}
+    if account_id is not None and not accounts:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such account")
+
+    tokens = _decode_cursor(cursor)
+    pending = {key: "" for key in accounts} if tokens is None else {k: v for k, v in tokens.items() if k in accounts}
+    per_account = max(limit // max(len(pending), 1), 10)
+
+    async def one(key: str, token: str) -> tuple[str, list[Message], str | None]:
+        rows, next_token = await sync.folder_page(accounts[key], folder, token or None, per_account, settings)
+        return key, rows, next_token
+
+    try:
+        results = await asyncio.gather(*(one(key, token) for key, token in pending.items()))
+    except oauth.ReauthRequired as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "needs_reauth") from error
+    except sync.FolderNotFound as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such folder") from error
+    except (GmailError, httpx.HTTPError) as error:
+        log.warning("folder %s failed: %s", folder, error)
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Gmail didn't send the folder") from error
+
+    messages = [MessageOut.of(row, accounts[key].provider) for key, rows, _ in results for row in rows]
+    messages.sort(key=lambda message: message.received_at, reverse=True)
+    next_tokens = {key: token for key, _, token in results if token}
+    return FolderPageOut(messages=messages, cursor=_encode_cursor(next_tokens))
 
 
 @router.post("/messages/send", response_model=SendOut)

@@ -27,14 +27,18 @@ struct MessageView: View {
     @State private var endOfListTick = 0
     @Namespace private var namespace
 
-    init(startID: String, context: [String], prefill: String?) {
+    /// The folder the list it was opened from shows (Archive in Trash means Restore).
+    let folder: FolderRef
+
+    init(startID: String, context: [String], prefill: String?, folder: FolderRef = .inbox) {
+        self.folder = folder
         self.context = context
         self.prefill = prefill
         _currentID = State(initialValue: startID)
     }
 
     private var actions: MailActions {
-        MailActions(store: store, undo: toasts, router: router, reduceMotion: reduceMotion)
+        MailActions(store: store, undo: toasts, router: router, reduceMotion: reduceMotion, folder: folder)
     }
 
     var body: some View {
@@ -224,7 +228,7 @@ struct MessageView: View {
                 if !mail.displayTag.isEmpty {
                     Tag(title: mail.displayTag)
                 }
-                Tag(title: mail.account.name, variant: .outline)
+                Tag(title: store.accountName(id: mail.accountID), variant: .outline)
             }
             if mail.summary != nil {
                 MessageSummaryCard(mail: mail, collapse: collapseDetails) { reply in
@@ -275,8 +279,12 @@ struct MessageView: View {
 
     private func actionBar(_ mail: Mail) -> some View {
         HStack(spacing: DS.Message.barSpacing) {
-            barCircle("archivebox", label: "Archive") { remove(mail, as: .archive, verb: "Archived") }
-            barCircle("trash", label: "Delete") { remove(mail, as: .trash, verb: "Deleted") }
+            if let archive = folder.archiveAction(for: mail) {
+                barCircle(archive.systemImage, label: LocalizedStringKey(archive.title)) { remove(mail, archive) }
+            }
+            if let delete = folder.deleteAction(for: mail) {
+                barCircle(delete.systemImage, label: LocalizedStringKey(delete.title)) { remove(mail, delete) }
+            }
             Button {
                 actions.replyInCompose(to: mail)
             } label: {
@@ -296,6 +304,7 @@ struct MessageView: View {
                 MailActionsMenu(mail: mail, context: context, showsOpen: false, onReply: {
                     actions.replyInCompose(to: mail)
                 })
+                .environment(\.mailFolder, folder)
             } label: {
                 barCircleLabel("ellipsis")
             }
@@ -318,6 +327,9 @@ struct MessageView: View {
         Image(systemName: systemImage)
             .font(.system(size: DS.Icon.bar, weight: .semibold))
             .foregroundStyle(DS.Color.ink)
+            // Archive ⇄ Restore / Not junk / Remove label as you page between folders: a blurred swap.
+            .contentTransition(.symbolEffect(.replace))
+            .animation(DS.Motion.iconSwap, value: systemImage)
             .frame(width: DS.Message.barHeight, height: DS.Message.barHeight)
             .background(DS.Color.card, in: Circle())
             .overlay { Circle().strokeBorder(DS.Color.line, lineWidth: DS.Border.hairline) }
@@ -332,11 +344,16 @@ struct MessageView: View {
     }
 
     /// Archive/Delete go to the next message in the list (C5), or back when the list is done.
-    private func remove(_ mail: Mail, as kind: Removal, verb: String) {
+    private func remove(_ mail: Mail, _ action: FolderAction) {
+        guard action.leavesList else {
+            // Archiving starred or sent mail that's also in the inbox: it stays here.
+            actions.perform(action, on: [mail.id])
+            return
+        }
         let next = nextID(after: mail.id, step: 1)
-        guard let removed = store.remove(mail.id, as: kind) else { return }
+        guard let removed = store.remove(mail.id, as: action.removal) else { return }
         isExpanded = false
-        toasts.show(verb) {
+        toasts.show(action.verb) {
             store.restore(removed)
             // Bring the restored message back on screen if we're still here.
             if !isLeaving { currentID = removed.mail.id }

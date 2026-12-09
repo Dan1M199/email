@@ -212,10 +212,12 @@ enum AccountKind: String, CaseIterable, Identifiable, Codable {
 struct AccountBadge: View {
     let account: AccountKind
     var diameter: CGFloat = DS.Size.avatarRow
+    /// Overrides the letter (All mail shows how many accounts it combines).
+    var letter: String?
 
     var body: some View {
         Avatar(
-            initials: account.badgeLetter,
+            initials: letter ?? account.badgeLetter,
             diameter: diameter,
             fill: account.fill,
             textColor: account.textColor,

@@ -242,6 +242,8 @@ private struct DropCard: View {
     let mail: Mail
     let armed: DropAction?
 
+    @Environment(MailStore.self) private var store
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: DS.Space.inner) {
@@ -250,7 +252,7 @@ private struct DropCard: View {
                     Text(mail.fromName)
                         .textStyle(.bodyStrong)
                         .lineLimit(1)
-                    Text("\(mail.account.name) · \(mail.timeLabel)")
+                    Text("\(store.accountName(id: mail.accountID)) · \(mail.timeLabel)")
                         .textStyle(.caption)
                         .foregroundStyle(DS.Color.muted)
                 }

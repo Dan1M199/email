@@ -28,21 +28,13 @@ struct SettingsView: View {
                 }
 
                 SettingsGroup(label: "Accounts") {
-                    if store.sync == nil {
-                        ForEach(AccountKind.mailAccounts) { account in
-                            SettingsRow(title: LocalizedStringKey(account.name), subtitle: LocalizedStringKey(account.label), action: { router.push(.account(account)) }) {
-                                AccountBadge(account: account, diameter: DS.Size.avatarSettings)
-                            }
-                        }
-                    } else {
-                        ForEach(store.connectedAccounts) { account in
-                            SettingsRow(
-                                title: LocalizedStringKey(account.kind.name),
-                                subtitle: LocalizedStringKey(account.needsReauth ? "Needs you to sign in again" : account.email),
-                                action: { router.push(.account(account.kind)) }
-                            ) {
-                                AccountBadge(account: account.kind, diameter: DS.Size.avatarSettings)
-                            }
+                    ForEach(store.connectedAccounts) { account in
+                        SettingsRow(
+                            title: LocalizedStringKey(account.name),
+                            subtitle: LocalizedStringKey(account.needsReauth ? "Needs you to sign in again" : account.email),
+                            action: { router.push(.account(account.id)) }
+                        ) {
+                            AccountBadge(account: account.kind, diameter: DS.Size.avatarSettings)
                         }
                     }
                     SettingsRow(title: "Add account", titleColor: DS.Color.link, showsChevron: false, action: { router.push(.addAccount) }) {
@@ -100,8 +92,7 @@ struct SettingsView: View {
             case .updated: toasts.show("Updated just now")
             case .offline: toasts.show("You're offline")
             case .failed:
-                toasts.signalError()
-                toasts.show("Couldn't update")
+                toasts.showError("Couldn't update")
             }
         }
     }
@@ -284,36 +275,52 @@ struct FlowLayout: Layout {
 // MARK: - Accounts
 
 struct AccountDetailView: View {
-    let account: AccountKind
+    let accountID: String
 
     @Environment(MailStore.self) private var store
     @Environment(UndoCenter.self) private var toasts
     @Environment(Router.self) private var router
 
     @State private var isDisconnecting = false
+    @State private var isRenaming = false
+    @State private var nickname = ""
 
     var body: some View {
-        let connected = store.connectedAccount(account)
+        let connected = store.account(id: accountID)
+        let account = connected?.kind ?? .gmail
+        let name = connected?.name ?? account.name
         ScrollView {
             VStack(alignment: .leading, spacing: DS.Space.stack) {
-                ScreenHeader(title: LocalizedStringKey(account.name))
+                ScreenHeader(title: LocalizedStringKey(name))
                 HStack(spacing: DS.Space.inner) {
                     AccountBadge(account: account)
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(store.address(for: account)).textStyle(.bodyStrong)
-                        Text(account.label).textStyle(.caption).foregroundStyle(DS.Color.muted)
+                        Text(store.address(for: accountID)).textStyle(.bodyStrong)
+                        Text(account.name).textStyle(.caption).foregroundStyle(DS.Color.muted)
                     }
                 }
                 .padding(DS.Space.rowPadH)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(DS.Color.card, in: .ds(DS.Radius.r28))
 
+                SettingsGroup(label: "Name") {
+                    SettingsRow(
+                        title: "Name",
+                        subtitle: "Shown in the switcher and on emails",
+                        value: LocalizedStringKey(name),
+                        action: {
+                            nickname = connected?.nickname ?? ""
+                            isRenaming = true
+                        }
+                    ) { EmptyView() }
+                }
+
                 SettingsGroup(label: "Status") {
                     SettingsRow(title: "Connection", value: LocalizedStringKey(status(connected)), showsChevron: false, action: {}) { EmptyView() }
                     if let synced = connected?.lastSyncAt {
                         SettingsRow(title: "Last synced", value: LocalizedStringKey(synced.formatted(.relative(presentation: .named))), showsChevron: false, action: {}) { EmptyView() }
                     }
-                    SettingsRow(title: "Unread", value: LocalizedStringKey(store.unreadCount(for: account).formatted()), showsChevron: false, action: {}) { EmptyView() }
+                    SettingsRow(title: "Unread", value: LocalizedStringKey(store.unreadCount(for: .account(accountID)).formatted()), showsChevron: false, action: {}) { EmptyView() }
                 }
 
                 if store.sync == nil {
@@ -323,19 +330,13 @@ struct AccountDetailView: View {
                         .padding(.horizontal, 6)
                 } else if let connected {
                     if connected.needsReauth {
-                        ConnectAccountButton(account: account, title: "Sign in to \(account.name) again")
+                        ConnectAccountButton(account: account, title: "Sign in to \(name) again", loginHint: connected.email)
                     }
-                    OutlineButton(title: isDisconnecting ? "Disconnecting…" : "Disconnect \(account.name)", fillsWidth: true) {
+                    OutlineButton(title: isDisconnecting ? "Disconnecting…" : "Disconnect \(name)", fillsWidth: true) {
                         Task { await disconnect(connected) }
                     }
                     .disabled(isDisconnecting)
                     Text("Disconnecting removes this account's mail from the app. Nothing changes in \(account.name).")
-                        .textStyle(.caption)
-                        .foregroundStyle(DS.Color.muted)
-                        .padding(.horizontal, 6)
-                } else {
-                    ConnectAccountButton(account: account, title: "Connect \(account.name)")
-                    Text(connectNote)
                         .textStyle(.caption)
                         .foregroundStyle(DS.Color.muted)
                         .padding(.horizontal, 6)
@@ -346,6 +347,31 @@ struct AccountDetailView: View {
         }
         .scrollIndicators(.hidden)
         .background(DS.Color.bg)
+        .alert("Name this account", isPresented: $isRenaming) {
+            TextField(account.name, text: $nickname)
+                .textInputAutocapitalization(.words)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { Task { await rename() } }
+        } message: {
+            Text("Leave it empty to use “\(account.name)”.")
+        }
+    }
+
+    private func rename() async {
+        let value = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Optimistic (C11): the new name shows everywhere at once; a failure puts the old one back.
+        let before = store.connectedAccounts
+        var accounts = before
+        if let index = accounts.firstIndex(where: { $0.id == accountID }) { accounts[index].nickname = value.isEmpty ? nil : value }
+        store.connectedAccounts = ConnectedAccount.named(accounts)
+        guard let sync = store.sync else { return }
+        do {
+            try await sync.setNickname(accountID: accountID, nickname: value)
+            toasts.show(value.isEmpty ? "Name cleared" : "Renamed to \(value)")
+        } catch {
+            store.connectedAccounts = before
+            toasts.showError("Couldn't rename the account")
+        }
     }
 
     private func status(_ connected: ConnectedAccount?) -> String {
@@ -359,20 +385,10 @@ struct AccountDetailView: View {
         isDisconnecting = true
         defer { isDisconnecting = false }
         if await sync.disconnect(connected) {
-            toasts.show("\(account.name) disconnected")
+            toasts.show("\(connected.name) disconnected")
             router.path.removeLast()
         } else {
-            toasts.signalError()
-            toasts.show("Couldn't disconnect \(account.name)")
-        }
-    }
-
-    private var connectNote: LocalizedStringKey {
-        switch account {
-        case .gmail: "Opens Google sign-in. The server keeps the Gmail access; it never leaves it."
-        case .outlook: "Outlook connects with Microsoft sign-in in M4."
-        case .icloud: "iCloud connects with an app-specific password in M4."
-        case .all: ""
+            toasts.showError("Couldn't disconnect \(connected.name)")
         }
     }
 }
@@ -412,8 +428,9 @@ private struct AccountConnector {
     let toasts: UndoCenter
     let auth: WebAuthenticationSession
 
-    /// Returns true once the account is connected and its mail has synced.
-    func connect(_ account: AccountKind) async -> Bool {
+    /// Returns true once the account is connected and its mail has synced. `loginHint` picks the
+    /// address to sign in again with; leave it out to add another account.
+    func connect(_ account: AccountKind, loginHint: String? = nil) async -> Bool {
         guard let sync = store.sync else {
             toasts.show("Preview data · nothing to connect")
             return false
@@ -422,7 +439,7 @@ private struct AccountConnector {
             toasts.show("\(account.name) connects in M4")
             return false
         }
-        switch await sync.connectGmail(using: auth, loginHint: store.connectedAccount(.gmail)?.email) {
+        switch await sync.connectGmail(using: auth, loginHint: loginHint) {
         case .connected:
             toasts.signalSuccess()
             toasts.show("\(account.name) connected")
@@ -430,8 +447,7 @@ private struct AccountConnector {
         case .cancelled:
             return false
         case let .failed(message):
-            toasts.signalError()
-            toasts.show(message)
+            toasts.showError(message)
             return false
         }
     }
@@ -440,6 +456,7 @@ private struct AccountConnector {
 private struct ConnectAccountButton: View {
     let account: AccountKind
     let title: String
+    var loginHint: String?
 
     @Environment(MailStore.self) private var store
     @Environment(UndoCenter.self) private var toasts
@@ -450,7 +467,7 @@ private struct ConnectAccountButton: View {
         PrimaryButton(title: LocalizedStringKey(isConnecting ? "Connecting…" : title), isEnabled: !isConnecting) {
             Task {
                 isConnecting = true
-                _ = await AccountConnector(store: store, toasts: toasts, auth: auth).connect(account)
+                _ = await AccountConnector(store: store, toasts: toasts, auth: auth).connect(account, loginHint: loginHint)
                 isConnecting = false
             }
         }
@@ -467,7 +484,7 @@ private struct ConnectAccountRow: View {
     @State private var isConnecting = false
 
     var body: some View {
-        let connected = store.connectedAccount(account)
+        let connected = store.connectedAccounts.filter { $0.kind == account }
         SettingsRow(
             title: LocalizedStringKey(account.name),
             subtitle: LocalizedStringKey(subtitle(connected)),
@@ -487,9 +504,11 @@ private struct ConnectAccountRow: View {
         }
     }
 
-    private func subtitle(_ connected: ConnectedAccount?) -> String {
+    /// Adding works for a second account of a kind too (two Gmails), so a connected kind still offers it.
+    private func subtitle(_ connected: [ConnectedAccount]) -> String {
         if isConnecting { return "Connecting…" }
-        if let connected { return "Connected as \(connected.email)" }
-        return account == .icloud ? "App-specific password" : "Sign in with \(account == .gmail ? "Google" : "Microsoft")"
+        let method = account == .icloud ? "App-specific password" : "Sign in with \(account == .gmail ? "Google" : "Microsoft")"
+        if connected.isEmpty { return method }
+        return connected.count == 1 ? "Add another · \(connected[0].email) is connected" : "Add another · \(connected.count) connected"
     }
 }

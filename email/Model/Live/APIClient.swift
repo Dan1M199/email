@@ -7,6 +7,7 @@ struct AccountDTO: Codable, Hashable {
     let provider: String
     let email: String
     let label: String
+    var nickname: String?
     let status: String
     let lastSyncAt: Date?
 }
@@ -41,6 +42,8 @@ struct MessageDTO: Codable, Hashable {
     let hasAttachments: Bool
     var snoozedUntil: Date?
     let hasListUnsubscribe: Bool
+    /// False for mail read from another folder (Sent, Archive, a label…). Missing in older cache rows.
+    var inInbox: Bool?
     let classification: ClassificationDTO?
 }
 
@@ -146,6 +149,14 @@ struct APIClient {
 
     func post(_ path: String, body: some Encodable) async throws {
         _ = try await send(request("POST", path, body: body, timeout: 30))
+    }
+
+    func patch<Response: Decodable>(_ path: String, body: some Encodable) async throws -> Response {
+        try await decode(send(request("PATCH", path, body: body, timeout: 30)))
+    }
+
+    func delete<Response: Decodable>(_ path: String) async throws -> Response {
+        try await decode(send(request("DELETE", path, timeout: 30)))
     }
 
     // MARK: Plumbing

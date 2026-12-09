@@ -176,7 +176,6 @@ struct EmailBodyView: View {
 private struct SkeletonLines: View {
     let width: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dim = false
 
     private let widths: [CGFloat] = [0.45, 0.9, 0.82, 0.88, 0.6, 0.86, 0.74]
 
@@ -191,11 +190,7 @@ private struct SkeletonLines: View {
         .padding(DS.Space.cardPadHero)
         .padding(.top, DS.Space.stack)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .opacity(dim ? 0.55 : 1)
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { dim = true }
-        }
+        .shimmer()
     }
 }
 

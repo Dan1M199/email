@@ -12,24 +12,43 @@ struct MailOp: Codable, Equatable {
     var ids: [String]
     var until: Date?
     var labelID: String?
+    /// move / unmove: the label the mail leaves (nil = INBOX; TRASH, SPAM, a label, or ARCHIVE for none).
+    var fromLabelID: String?
 
     /// Consecutive ops with the same kind and arguments go to the server as one request.
     func canMerge(with other: MailOp) -> Bool {
-        kind == other.kind && until == other.until && labelID == other.labelID
+        kind == other.kind && until == other.until && labelID == other.labelID && fromLabelID == other.fromLabelID
     }
 }
 
-/// A Gmail label (or, from M4, a folder) to move mail to.
+/// A move destination: one of the account's labels, or a system folder by its wire name.
 struct MailLabel: Codable, Hashable, Identifiable {
     let id: String
     let name: String
+
+    static let inbox = MailLabel(id: "INBOX", name: "Inbox")
+    /// No destination label: moving here only takes the mail out of where it was.
+    static let archive = MailLabel(id: "ARCHIVE", name: "Archive")
+    static let junk = MailLabel(id: "SPAM", name: "Junk")
+    static let trash = MailLabel(id: "TRASH", name: "Trash")
+
+    var systemImage: String {
+        switch id {
+        case Self.inbox.id: "tray"
+        case Self.archive.id: "archivebox"
+        case Self.junk.id: "xmark.bin"
+        case Self.trash.id: "trash"
+        default: "tag"
+        }
+    }
 }
 
-/// What removing a message from the inbox did, so Undo can send the exact inverse.
+/// What taking a message out of a list did, so Undo can send the exact inverse.
 enum Removal: Hashable {
     case archive
     case trash
-    case move(MailLabel)
+    /// Into `MailLabel`, out of `from` (a source label; nil = INBOX).
+    case move(MailLabel, from: String? = nil)
 
     var op: MailOp.Kind {
         switch self {
@@ -48,8 +67,27 @@ enum Removal: Hashable {
     }
 
     var labelID: String? {
-        if case let .move(label) = self { return label.id }
+        if case let .move(label, _) = self { return label.id }
         return nil
+    }
+
+    var fromLabelID: String? {
+        if case let .move(_, from) = self { return from }
+        return nil
+    }
+
+    /// The message leaves the inbox list.
+    var leavesInbox: Bool {
+        switch self {
+        case .archive, .trash: true
+        case let .move(label, from): label != .inbox && (from == nil || from == MailLabel.inbox.id)
+        }
+    }
+
+    /// The message joins the inbox list (Restore, Not junk, Move to Inbox).
+    var entersInbox: Bool {
+        if case let .move(label, from) = self { return label == .inbox && from != nil && from != MailLabel.inbox.id }
+        return false
     }
 }
 

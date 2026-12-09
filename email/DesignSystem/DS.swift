@@ -261,13 +261,31 @@ enum DS {
     // MARK: - C11. Motion
 
     enum Motion {
-        static let tap = Animation.easeOut(duration: 0.1)
+        // Speed rules (C11): every animation is a spring of 0.35 s or less (opacity-only fades may ease
+        // out), nothing linear, nothing waits for the network.
+
+        /// Press-down feedback: starts the moment a finger lands.
+        static let tap = Animation.spring(response: 0.16, dampingFraction: 0.8)
         static let tapScale: CGFloat = 0.97
-        static let quick = Animation.easeInOut(duration: 0.2)
-        static let standard = Animation.spring(response: 0.35, dampingFraction: 0.85)
-        static let emphasis = Animation.spring(response: 0.45, dampingFraction: 0.7)
+        static let quick = Animation.spring(response: 0.25, dampingFraction: 0.9)
+        static let standard = Animation.spring(response: 0.32, dampingFraction: 0.86)
+        static let emphasis = Animation.spring(response: 0.35, dampingFraction: 0.7)
         /// Account switcher morph (C2.2): title ⇄ panel, row slides, content swap.
-        static let accountMorph = Animation.spring(response: 0.38, dampingFraction: 0.86)
+        static let accountMorph = Animation.spring(response: 0.34, dampingFraction: 0.86)
+        /// A mailbox's folders unfolding in the switcher (and a label's children): no bounce, so the rows
+        /// below are pushed rather than flicked.
+        static let folderExpand = Animation.spring(response: 0.35, dampingFraction: 0.94)
+        /// Success pulse: scale 1 → 1.15 → 1 on the confirming icon (toasts, pin, created labels).
+        static let pulse = Animation.spring(response: 0.35, dampingFraction: 0.6)
+        static let pulseScale: CGFloat = 1.15
+        /// Icon swaps (pin/unpin, read/unread, refresh states): a blurred replace, never a hard swap.
+        static let iconSwap = Animation.easeOut(duration: 0.2)
+        /// Used often → animate less (C11 "frequency of use"): after this many opens, sheets and menus
+        /// use `frequent` instead of their full spring.
+        static let fullAnimationUses = 2
+        static let frequent = Animation.spring(response: 0.18, dampingFraction: 0.95)
+        /// Skeleton shimmer sweep (ambient; static under Reduce Motion).
+        static let shimmer = Animation.easeInOut(duration: 1.1).repeatForever(autoreverses: false)
         /// Per-row delay when the switcher opens (top to bottom) and closes (bottom to top).
         static let openStagger: Double = 0.03
         static let closeStagger: Double = 0.02
@@ -276,9 +294,29 @@ enum DS {
         /// Row 1's fill and badge wait this long, until the travelling name has moved past the badge.
         static let badgeRevealDelay: Double = 0.15
         /// Scrim fade and content scale behind the switcher.
-        static let dim = Animation.easeOut(duration: 0.25)
+        static let dim = Animation.easeOut(duration: 0.12)
         /// Reduce Motion replacement for springs: a 150 ms cross-fade (C11).
         static let reduced = Animation.easeInOut(duration: 0.15)
+
+        /// Rubber-band past an edge (C11): resistance grows with distance and never exceeds `limit`, so
+        /// a drag the wrong way gives a little and springs back instead of stopping dead.
+        static func rubberBand(_ distance: CGFloat, limit: CGFloat = 60) -> CGFloat {
+            let sign: CGFloat = distance < 0 ? -1 : 1
+            let d = abs(distance)
+            return sign * limit * (1 - 1 / (d / limit * 0.55 + 1))
+        }
+
+        /// The animation for something opened often: its full spring for the first
+        /// `fullAnimationUses` times, then `frequent` (C11 "frequency of use").
+        static func byUse(_ key: String, full: Animation) -> Animation {
+            UserDefaults.standard.integer(forKey: "motionUses." + key) < fullAnimationUses ? full : frequent
+        }
+
+        static func recordUse(_ key: String) {
+            let defaultsKey = "motionUses." + key
+            let uses = UserDefaults.standard.integer(forKey: defaultsKey)
+            if uses <= fullAnimationUses { UserDefaults.standard.set(uses + 1, forKey: defaultsKey) }
+        }
 
         /// Returns `animation`, or the 150 ms cross-fade when Reduce Motion is on.
         static func resolve(_ animation: Animation, reduceMotion: Bool) -> Animation {
@@ -328,6 +366,13 @@ enum DS {
     }
 
     /// Account switcher dropdown geometry (C2.2).
+    /// Staging focus (C11): whatever sits behind a menu, sheet or the switcher dims under `scrim`, scales
+    /// to 0.96 from the top and blurs slightly, instantly. Reduce Motion keeps the dim only.
+    enum Focus {
+        static let scale: CGFloat = 0.96
+        static let blur: CGFloat = 2
+    }
+
     enum Switcher {
         /// Row names are the 40 pt title text drawn at 60% (24 pt), so the morph scales instead of swapping fonts.
         static let rowNameScale: CGFloat = 0.6
@@ -339,13 +384,24 @@ enum DS {
         /// Rows start this far above their slot (plus their distance from row 1) and slide down.
         static let rowSlide: CGFloat = 12
         /// Content behind the open panel scales to this, anchored at the top.
-        static let contentScale: CGFloat = 0.98
+        static let contentScale: CGFloat = Focus.scale
         /// Horizontal offset for the title name and inbox content when the mailbox changes.
         static let contentSlide: CGFloat = 24
         /// Swipe up this far on the panel to close it.
         static let dismissDrag: CGFloat = 40
         /// Horizontal swipe on the title that cycles the mailbox.
         static let cycleDrag: CGFloat = 40
+        /// Folder and favorite rows: shorter than mailbox rows, names drawn at 45% (18 pt).
+        static let folderRowHeight: CGFloat = 48
+        static let folderNameScale: CGFloat = 0.45
+        /// Each level of a nested label steps in this far.
+        static let folderIndent: CGFloat = 16
+        /// Pages slide this far when the panel goes from mailboxes to folders and back.
+        static let pageSlide: CGFloat = 40
+        /// Space kept clear below the panel (bottom bar) when it caps its height and scrolls.
+        static let panelBottomClearance: CGFloat = 120
+        /// A long press on a mailbox row opens its folders.
+        static let folderLongPress: Double = 0.4
     }
 
     /// Swipe-row geometry (C4.2).

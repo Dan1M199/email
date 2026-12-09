@@ -19,10 +19,11 @@ from sqlalchemy import delete, select
 from .. import crypto
 from ..config import Settings
 from ..gmail import oauth
-from ..gmail.client import FakeGmailClient
+from ..gmail import sync as gmail_sync
+from ..gmail.client import FakeGmailClient, GmailError, LabelExists
 from ..gmail.sync import http_client, sync_account, user_labels
 from ..models import Account, OAuthState, ProviderToken
-from ..schemas import AccountOut, ConnectIn, ConnectOut, LabelOut
+from ..schemas import AccountOut, AccountPatch, ConnectIn, ConnectOut, FolderIn, FolderOut, FolderRename, LabelOut
 from ..security import AppSettings, CurrentUser, DBSession
 
 log = logging.getLogger(__name__)
@@ -143,6 +144,86 @@ async def labels(account_id: uuid.UUID, user: CurrentUser, session: DBSession, s
         return [LabelOut(**label) for label in await user_labels(account, settings)]
     except oauth.ReauthRequired as error:
         raise HTTPException(status.HTTP_409_CONFLICT, "needs_reauth") from error
+
+
+@router.patch("/v1/accounts/{account_id}", response_model=AccountOut)
+async def update_account(account_id: uuid.UUID, body: AccountPatch, user: CurrentUser, session: DBSession) -> AccountOut:
+    account = await _owned(session, user, account_id)
+    account.nickname = (body.nickname or "").strip() or None
+    await session.commit()
+    return AccountOut.of(account)
+
+
+# MARK: - Folders
+
+
+async def _folder_call(work):
+    try:
+        return await work
+    except oauth.ReauthRequired as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "needs_reauth") from error
+    except gmail_sync.FolderNotFound as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such folder") from error
+    except LabelExists as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "A label with that name already exists") from error
+    except GmailError as error:
+        log.warning("folder change failed: %s", error)
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Gmail didn't accept the change") from error
+
+
+def _editable(label_id: str) -> None:
+    if label_id in {role for role, _ in gmail_sync.FOLDER_ROLES}:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "System folders can't be changed")
+
+
+@router.get("/v1/accounts/{account_id}/folders", response_model=list[FolderOut])
+async def folders(account_id: uuid.UUID, user: CurrentUser, session: DBSession, settings: AppSettings) -> list[FolderOut]:
+    account = await _owned(session, user, account_id)
+    return [FolderOut(**folder) for folder in await _folder_call(gmail_sync.account_folders(account, settings))]
+
+
+@router.post("/v1/accounts/{account_id}/folders", response_model=list[FolderOut], status_code=status.HTTP_201_CREATED)
+async def create_folder(
+    account_id: uuid.UUID, body: FolderIn, user: CurrentUser, session: DBSession, settings: AppSettings
+) -> list[FolderOut]:
+    """Creates a label (inside `parent_id` when given) and returns the account's folders."""
+    account = await _owned(session, user, account_id)
+    name = body.name.strip().strip("/")
+    if not name:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Name the label")
+    parent_path = None
+    if body.parent_id:
+        _editable(body.parent_id)
+        current = await _folder_call(gmail_sync.account_folders(account, settings))
+        parent = next((folder for folder in current if folder["id"] == body.parent_id), None)
+        if parent is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No such folder")
+        parent_path = parent["path"]
+    await _folder_call(gmail_sync.create_folder(account, name, parent_path, settings))
+    return [FolderOut(**folder) for folder in await _folder_call(gmail_sync.account_folders(account, settings))]
+
+
+@router.patch("/v1/accounts/{account_id}/folders/{label_id}", response_model=list[FolderOut])
+async def rename_folder(
+    account_id: uuid.UUID, label_id: str, body: FolderRename, user: CurrentUser, session: DBSession, settings: AppSettings
+) -> list[FolderOut]:
+    _editable(label_id)
+    account = await _owned(session, user, account_id)
+    name = body.name.strip().strip("/")
+    if not name:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Name the label")
+    await _folder_call(gmail_sync.rename_folder(account, label_id, name, settings))
+    return [FolderOut(**folder) for folder in await _folder_call(gmail_sync.account_folders(account, settings))]
+
+
+@router.delete("/v1/accounts/{account_id}/folders/{label_id}", response_model=list[FolderOut])
+async def delete_folder(
+    account_id: uuid.UUID, label_id: str, user: CurrentUser, session: DBSession, settings: AppSettings
+) -> list[FolderOut]:
+    _editable(label_id)
+    account = await _owned(session, user, account_id)
+    await _folder_call(gmail_sync.delete_folder(account, label_id, settings))
+    return [FolderOut(**folder) for folder in await _folder_call(gmail_sync.account_folders(account, settings))]
 
 
 @router.delete("/v1/accounts/{account_id}", status_code=status.HTTP_204_NO_CONTENT)

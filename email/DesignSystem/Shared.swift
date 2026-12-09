@@ -244,9 +244,9 @@ struct ToastHost: View {
             if let item = toasts.current {
                 Group {
                     if item.hasUndo {
-                        Toast(message: LocalizedStringKey(item.message)) { toasts.performUndo() }
+                        Toast(message: LocalizedStringKey(item.message), kind: item.kind) { toasts.performUndo() }
                     } else {
-                        Toast(message: LocalizedStringKey(item.message), actionTitle: nil)
+                        Toast(message: LocalizedStringKey(item.message), kind: item.kind, actionTitle: nil)
                     }
                 }
                 .id(item.id)
@@ -256,6 +256,12 @@ struct ToastHost: View {
         .padding(.horizontal, DS.Space.screenH)
         .padding(.bottom, bottomPadding)
         .animation(DS.Motion.quick, value: toasts.current)
+        // Confirmations (no Undo) get the success haptic with their pulse; undoable actions already
+        // had their gesture's haptic.
+        .sensoryFeedback(trigger: toasts.current) { _, item in
+            guard let item, !item.hasUndo, item.kind == .success else { return nil }
+            return .success
+        }
     }
 }
 
@@ -271,5 +277,62 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
 
     public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         viewControllers.count > 1
+    }
+}
+
+
+// MARK: - Skeleton shimmer
+
+extension View {
+    /// Skeleton loading (C12): a soft highlight sweeps across the placeholder shapes. Reduce Motion
+    /// shows the placeholders still.
+    func shimmer() -> some View { modifier(Shimmer()) }
+
+    /// Success pulse (C11): scale 1 → 1.15 → 1 on the `pulse` spring each time `trigger` changes.
+    func successPulse<T: Equatable>(_ trigger: T) -> some View { modifier(SuccessPulse(trigger: trigger)) }
+}
+
+private struct Shimmer: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var phase: CGFloat = -1
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if !reduceMotion {
+                    GeometryReader { proxy in
+                        LinearGradient(
+                            colors: [.clear, DS.Color.card.opacity(0.7), .clear],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                        .frame(width: proxy.size.width * 0.6)
+                        .offset(x: phase * proxy.size.width)
+                    }
+                    .mask(content)
+                    .allowsHitTesting(false)
+                }
+            }
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(DS.Motion.shimmer) { phase = 1.4 }
+            }
+    }
+}
+
+private struct SuccessPulse<T: Equatable>: ViewModifier {
+    let trigger: T
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var scale: CGFloat = 1
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(scale)
+            .onChange(of: trigger) {
+                guard !reduceMotion else { return }
+                withAnimation(DS.Motion.pulse) { scale = DS.Motion.pulseScale } completion: {
+                    withAnimation(DS.Motion.pulse) { scale = 1 }
+                }
+            }
     }
 }

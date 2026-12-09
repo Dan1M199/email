@@ -122,6 +122,7 @@ struct SwipeRow<Content: View>: View {
     private func pillView(_ pill: SwipePill, width: CGFloat, edgeAligned: Bool, armed: Bool) -> some View {
         let icon = Image(systemName: pill.systemImage)
             .font(.system(size: DS.Icon.bar, weight: .semibold))
+            .contentTransition(.symbolEffect(.replace))
             .scaleEffect(armed && !reduceMotion ? DS.Swipe.armedIconScale : 1)
         let content = ViewThatFits(in: .horizontal) {
             if width >= DS.Swipe.labelMinWidth {

@@ -75,7 +75,7 @@ def client_for(account: Account, settings: Settings) -> GmailClient:
         if not settings.is_dev:
             raise RuntimeError("GMAIL_CLIENT=fake is only allowed with APP_ENV=dev")
         return FakeGmailClient(account.email)
-    return GoogleGmailClient(http_client(), token_getter(account.id, settings))
+    return GoogleGmailClient(http_client(), token_getter(account.id, settings), mailbox=str(account.id))
 
 
 # MARK: - Locking
@@ -292,7 +292,12 @@ async def ensure_snooze_label(account: Account, client: GmailClient, settings: S
     return account.snooze_label_id
 
 
-def _label_change(op: Op, label_id: str | None, snooze_label: str | None) -> tuple[list[str], list[str]]:
+def _label_change(
+    op: Op, label_id: str | None, snooze_label: str | None, from_label_id: str | None = None
+) -> tuple[list[str], list[str]]:
+    # From ARCHIVE (Sent, Starred, Archive…): the mail leaves nothing, it only gains the label.
+    source = "" if from_label_id == ARCHIVE else (from_label_id or "INBOX")
+    target = "" if label_id == ARCHIVE else (label_id or "")
     match op:
         case "archive":
             return [], ["INBOX"]
@@ -311,9 +316,9 @@ def _label_change(op: Op, label_id: str | None, snooze_label: str | None) -> tup
         case "unsnooze":
             return ["INBOX"], [snooze_label] if snooze_label else []
         case "move":
-            return [label_id or ""], ["INBOX"]
+            return [target], [source]
         case "unmove":
-            return ["INBOX"], [label_id or ""]
+            return [source], [target]
         case _:
             return [], []
 
@@ -326,6 +331,7 @@ async def apply_action(
     settings: Settings,
     until: datetime | None = None,
     label_id: str | None = None,
+    from_label_id: str | None = None,
 ) -> list[Message]:
     """Runs one action on Gmail, then records the resulting labels so the app sees it on its next sync
     without waiting for Gmail's history."""
@@ -356,8 +362,19 @@ async def apply_action(
             # Undo of Delete: back where it was (the app only deletes inbox mail).
             await client.modify(provider_ids, ["INBOX"], [])
         else:
-            add, remove = _label_change(op, label_id, snooze_label)
-            await client.modify(provider_ids, [label for label in add if label], [label for label in remove if label])
+            add, remove = _label_change(op, label_id, snooze_label, from_label_id)
+            add = [label for label in add if label]
+            remove = [label for label in remove if label]
+            # Trash has its own calls (Restore = out of Trash, Undo of a move into Trash).
+            if "TRASH" in remove:
+                for provider_id in provider_ids:
+                    await client.untrash(provider_id)
+                remove.remove("TRASH")
+            if add or remove:
+                await client.modify(provider_ids, [label for label in add if label != "TRASH"], remove)
+            if "TRASH" in add:
+                for provider_id in provider_ids:
+                    await client.trash(provider_id)
 
         # Then the rows.
         for message in messages:
@@ -367,7 +384,7 @@ async def apply_action(
             elif op == "untrash":
                 labels = (labels - {"TRASH"}) | {"INBOX"}
             else:
-                add, remove = _label_change(op, label_id, snooze_label)
+                add, remove = _label_change(op, label_id, snooze_label, from_label_id)
                 labels = (labels | {label for label in add if label}) - set(remove)
             if op == "snooze":
                 message.snoozed_until = until
@@ -377,6 +394,156 @@ async def apply_action(
             updated.append(message)
     await session.commit()
     return updated
+
+
+# MARK: - Folders
+
+# The app's folder roles, in switcher order, and the Gmail label each one reads (C2.2).
+# Snoozed reads our snooze label; Archive is a search (Gmail's All Mail minus everything filed elsewhere).
+FOLDER_ROLES: list[tuple[str, str | None]] = [
+    ("inbox", "INBOX"),
+    ("starred", "STARRED"),
+    ("snoozed", None),
+    ("sent", "SENT"),
+    ("drafts", "DRAFT"),
+    ("archive", None),
+    ("junk", "SPAM"),
+    ("trash", "TRASH"),
+]
+ROLE_NAMES = {
+    "inbox": "Inbox", "starred": "Starred", "snoozed": "Snoozed", "sent": "Sent",
+    "drafts": "Drafts", "archive": "Archive", "junk": "Junk", "trash": "Trash",
+}
+ARCHIVE_QUERY = "-in:inbox -in:spam -in:trash -in:draft -in:sent -in:chats"
+# Destinations the app can move mail to without knowing Gmail's label IDs.
+ARCHIVE = "ARCHIVE"
+
+
+class FolderNotFound(Exception):
+    pass
+
+
+def _is_hidden_label(label: dict[str, Any], settings: Settings) -> bool:
+    return label.get("type") != "user" or label.get("name") == settings.gmail_snooze_label
+
+
+async def account_folders(account: Account, settings: Settings) -> list[dict[str, Any]]:
+    """The account's folders with counts: the system roles in fixed order, then its own labels by path.
+    Labels nest by "/" in their names, the way Gmail shows them."""
+    client = client_for(account, settings)
+    labels = await client.list_labels()
+    snooze_id = account.snooze_label_id or next(
+        (label["id"] for label in labels if label.get("name") == settings.gmail_snooze_label), None
+    )
+    user = sorted((label for label in labels if not _is_hidden_label(label, settings)), key=lambda l: l["name"].lower())
+    wanted = [label_id for _, label_id in FOLDER_ROLES if label_id] + ([snooze_id] if snooze_id else [])
+    wanted += [label["id"] for label in user]
+    details = await _gather(wanted, client.get_label)
+
+    def counts(label_id: str | None) -> tuple[int | None, int | None]:
+        detail = details.get(label_id) if label_id else None
+        if not detail:
+            return None, None
+        return detail.get("messagesUnread"), detail.get("messagesTotal")
+
+    folders: list[dict[str, Any]] = []
+    for role, label_id in FOLDER_ROLES:
+        unread, total = counts(snooze_id if role == "snoozed" else label_id)
+        if role == "snoozed" and snooze_id is None:
+            unread, total = 0, 0
+        folders.append({
+            "id": role, "role": role, "name": ROLE_NAMES[role], "path": ROLE_NAMES[role],
+            "parent_id": None, "unread": unread, "total": total,
+        })
+    by_path = {label["name"]: label["id"] for label in user}
+    for label in user:
+        path = label["name"]
+        parent_path, _, leaf = path.rpartition("/")
+        unread, total = counts(label["id"])
+        folders.append({
+            "id": label["id"], "role": None, "name": leaf or path, "path": path,
+            "parent_id": by_path.get(parent_path) if parent_path else None, "unread": unread, "total": total,
+        })
+    return folders
+
+
+def _resolve_folder(account: Account, folder: str) -> tuple[str | None, str | None]:
+    """(label id, search query) for a role name or one of the account's label IDs."""
+    if folder == "archive":
+        return None, ARCHIVE_QUERY
+    if folder == "snoozed":
+        if not account.snooze_label_id:
+            raise FolderNotFound(folder)
+        return account.snooze_label_id, None
+    for role, label_id in FOLDER_ROLES:
+        if role == folder:
+            return label_id, None
+    return folder, None
+
+
+async def folder_page(
+    account: Account, folder: str, page_token: str | None, limit: int, settings: Settings
+) -> tuple[list[Message], str | None]:
+    """One page of a folder, newest first. Messages we haven't seen are stored (not shown in the inbox),
+    so every action works on them the same way as on inbox mail."""
+    client = client_for(account, settings)
+    if folder == "snoozed" and not account.snooze_label_id:
+        return [], None
+    label_id, query = _resolve_folder(account, folder)
+    provider_ids, next_token = await client.list_ids(label_id, query, page_token, limit)
+    if not provider_ids:
+        return [], next_token
+
+    async with sessionmaker()() as session:
+        known = set((await _known(session, account, provider_ids)).keys())
+    metadata = await _gather([pid for pid in provider_ids if pid not in known], client.get_metadata)
+    labels = await _gather([pid for pid in provider_ids if pid in known], client.get_labels_only)
+
+    async def write() -> None:
+        async with sessionmaker()() as session:
+            fresh = await session.get(Account, account.id)
+            if fresh is not None:
+                await _write_resources(session, fresh, metadata, labels)
+
+    # Shares the sync lock, so a sync of the same account can't insert the same message twice.
+    await with_account_lock(account.id, write, wait=True)
+    async with sessionmaker()() as session:
+        rows = await _known(session, account, provider_ids)
+    ordered = [rows[pid] for pid in provider_ids if pid in rows and not rows[pid].gone]
+    return ordered, next_token
+
+
+async def create_folder(account: Account, name: str, parent_path: str | None, settings: Settings) -> str:
+    path = f"{parent_path}/{name}" if parent_path else name
+    return await client_for(account, settings).create_label(path)
+
+
+async def rename_folder(account: Account, label_id: str, name: str, settings: Settings) -> None:
+    """Renames the label and moves its nested labels with it ("Work/Clients" follows "Work")."""
+    client = client_for(account, settings)
+    labels = [label for label in await client.list_labels() if not _is_hidden_label(label, settings)]
+    target = next((label for label in labels if label["id"] == label_id), None)
+    if target is None:
+        raise FolderNotFound(label_id)
+    old_path = target["name"]
+    parent_path, _, _ = old_path.rpartition("/")
+    new_path = f"{parent_path}/{name}" if parent_path else name
+    if new_path == old_path:
+        return
+    await client.rename_label(label_id, new_path)
+    for label in labels:
+        if label["name"].startswith(old_path + "/"):
+            await client.rename_label(label["id"], new_path + label["name"][len(old_path):])
+
+
+async def delete_folder(account: Account, label_id: str, settings: Settings) -> None:
+    """Deletes the label only: its mail keeps every other label, and nested labels stay."""
+    client = client_for(account, settings)
+    labels = await client.list_labels()
+    target = next((label for label in labels if label["id"] == label_id), None)
+    if target is None or _is_hidden_label(target, settings):
+        raise FolderNotFound(label_id)
+    await client.delete_label(label_id)
 
 
 async def user_labels(account: Account, settings: Settings) -> list[dict[str, str]]:

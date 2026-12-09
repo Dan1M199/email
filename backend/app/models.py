@@ -54,6 +54,8 @@ class Account(Base):
     provider: Mapped[str] = mapped_column(String(16))  # gmail | icloud | outlook
     email: Mapped[str] = mapped_column(String(320))
     label: Mapped[str] = mapped_column(String(64), default="Personal")
+    # The owner's own name for the account ("Work"), shown instead of the provider name. Null: none set.
+    nickname: Mapped[str | None] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(16), default="ok")  # ok | needs_reauth
     # Gmail: the history ID the next incremental sync starts from. Null until the first sync finishes.
     history_id: Mapped[int | None] = mapped_column(BigInteger)

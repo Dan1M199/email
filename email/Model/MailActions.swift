@@ -64,11 +64,92 @@ enum SnoozeOption: String, CaseIterable, Identifiable {
     }
 }
 
-// MARK: - Folders
+// MARK: - Folder actions
 
-/// Move destinations for preview data. Live mail moves to the account's own labels (SyncEngine.labels).
-enum MailFolder {
-    static let preview = ["Receipts", "Travel", "Work", "Family", "Finance"].map { MailLabel(id: $0, name: $0) }
+/// What a removing action does in the folder the message is shown in (C4.2): Archive in the inbox,
+/// Restore in Trash, Not junk in Junk, Remove label in a label. One description drives the swipe pill,
+/// the long-press item, the Message view's bar and the toast, so they always agree.
+struct FolderAction {
+    let title: String
+    let systemImage: String
+    let removal: Removal
+    /// The row leaves the list on screen.
+    let leavesList: Bool
+    /// Toast ("Restored", "Removed from Receipts").
+    let verb: String
+}
+
+extension FolderRef {
+    /// The archive slot here, or nil when it means nothing (Snoozed, or mail that isn't in the inbox).
+    func archiveAction(for mail: Mail) -> FolderAction? {
+        switch self {
+        case .inbox:
+            return FolderAction(title: "Archive", systemImage: "archivebox", removal: .archive, leavesList: true, verb: "Archived")
+        case .role(.trash):
+            return FolderAction(
+                title: "Restore", systemImage: "arrow.uturn.backward",
+                removal: .move(.inbox, from: MailLabel.trash.id), leavesList: true, verb: "Restored to Inbox"
+            )
+        case .role(.junk):
+            return FolderAction(
+                title: "Not junk", systemImage: "tray.and.arrow.down",
+                removal: .move(.inbox, from: MailLabel.junk.id), leavesList: true, verb: "Moved to Inbox"
+            )
+        case let .label(id, name):
+            return FolderAction(
+                title: "Remove label", systemImage: "tag.slash",
+                removal: .move(.archive, from: id), leavesList: true, verb: "Removed from \(name)"
+            )
+        case .role(.snoozed):
+            return nil
+        case .role:
+            // Starred, Sent, Drafts, Archive: Archive only means something for mail still in the inbox,
+            // and the row stays (it's still starred, still sent).
+            return mail.isInInbox
+                ? FolderAction(title: "Archive", systemImage: "archivebox", removal: .archive, leavesList: false, verb: "Archived")
+                : nil
+        }
+    }
+
+    /// Delete moves to Trash everywhere (C13). In Trash there's nothing further to do from the app:
+    /// the provider empties it. TODO(spec): "Delete forever" needs Gmail's full-access scope.
+    func deleteAction(for mail: Mail) -> FolderAction? {
+        guard self != .role(.trash) else { return nil }
+        return FolderAction(title: "Delete", systemImage: "trash", removal: .trash, leavesList: true, verb: "Deleted")
+    }
+
+    /// Snooze only for mail that can come back to the inbox later.
+    var allowsSnooze: Bool {
+        switch self {
+        case .role(.trash), .role(.junk), .role(.drafts), .role(.sent): false
+        default: true
+        }
+    }
+
+    /// Moving out of this folder takes the mail out of the list, unless the folder only gains a label
+    /// (Sent, Starred, Archive) and the destination doesn't hide it.
+    func moveLeavesList(to label: MailLabel) -> Bool {
+        if self == .inbox { return true }
+        if sourceLabel != MailLabel.archive.id { return true }
+        return label == .trash || label == .junk || (self == .role(.archive) && label == .inbox)
+    }
+
+    /// Where Move can send mail from here: system folders first (not the one it's in), then labels.
+    func moveDestinations(labels: [FolderInfo]) -> [MailLabel] {
+        var system: [MailLabel] = [.inbox, .archive, .junk, .trash]
+        switch self {
+        case .inbox: system.removeAll { $0 == .inbox }
+        case .role(.junk): system.removeAll { $0 == .junk }
+        case .role(.trash): system.removeAll { $0 == .trash }
+        case .role(.archive): system.removeAll { $0 == .archive }
+        default: break
+        }
+        let own = labels.compactMap { folder -> MailLabel? in
+            guard let id = folder.ref.labelID, id != labelID else { return nil }
+            return MailLabel(id: id, name: folder.path)
+        }
+        return system + own
+    }
 }
 
 // MARK: - Actions
@@ -80,6 +161,8 @@ struct MailActions {
     let undo: UndoCenter
     let router: Router
     var reduceMotion = false
+    /// The folder the message is shown in; decides what Archive, Delete and Move mean (C4.2).
+    var folder: FolderRef = .inbox
 
     private var animation: Animation {
         DS.Motion.resolve(DS.Motion.standard, reduceMotion: reduceMotion)
@@ -95,24 +178,42 @@ struct MailActions {
         case .toggleRead: setUnread([mail.id], !mail.isUnread)
         case .pin: setPinned([mail.id], !mail.isPinned)
         case .snooze: router.snoozeRequest = [mail.id]
-        case .move: router.moveRequest = [mail.id]
+        case .move: requestMove([mail.id])
         case .unsubscribe: unsubscribe(mail)
         }
     }
 
+    /// Opens the Move sheet for mail shown in this folder.
+    func requestMove(_ ids: [String]) {
+        router.moveSource = folder
+        router.moveRequest = ids
+    }
+
     // MARK: Removing actions
 
+    /// The archive slot as this folder means it: Archive, Restore, Not junk or Remove label.
     func archive(_ ids: [String]) {
-        remove(ids, as: .archive, verb: "Archived")
+        guard let first = ids.lazy.compactMap(store.mail(id:)).first,
+              let action = folder.archiveAction(for: first) else { return }
+        perform(action, on: ids)
     }
 
     /// Delete = move to Trash at every provider (C13).
     func delete(_ ids: [String]) {
-        remove(ids, as: .trash, verb: "Deleted")
+        guard let first = ids.lazy.compactMap(store.mail(id:)).first,
+              let action = folder.deleteAction(for: first) else { return }
+        perform(action, on: ids)
     }
 
+    func perform(_ action: FolderAction, on ids: [String]) {
+        remove(ids, as: action.removal, verb: action.verb, leavesFeed: action.leavesList)
+    }
+
+    /// Moves out of this folder into `label` (a label or Inbox / Archive / Junk / Trash).
     func move(_ ids: [String], to label: MailLabel) {
-        remove(ids, as: .move(label), verb: "Moved to \(label.name)", countFirst: true)
+        let from = folder == .inbox ? nil : folder.sourceLabel
+        let verb = label == .trash ? "Deleted" : label == .archive ? "Archived" : "Moved to \(label.name)"
+        remove(ids, as: .move(label, from: from), verb: verb, countFirst: true, leavesFeed: folder.moveLeavesList(to: label))
     }
 
     /// TODO(spec): Gmail's API has no mute; until a later milestone this archives the message.
@@ -214,7 +315,7 @@ struct MailActions {
         }
         let subject = mail.subject.lowercased().hasPrefix("re:") ? mail.subject : "Re: \(mail.subject)"
         router.composeDraft = ComposeDraft(
-            from: mail.account == .all ? .gmail : mail.account,
+            from: mail.accountID,
             to: mail.fromEmail,
             subject: subject,
             body: body,
@@ -234,7 +335,7 @@ struct MailActions {
         let text = mail.body.isEmpty ? [mail.snippet] : mail.body
         let quoted = ["", "", "---------- Forwarded message ----------", "From: \(mail.fromName) <\(mail.fromEmail)>", "Subject: \(mail.subject)", ""] + text
         router.composeDraft = ComposeDraft(
-            from: mail.account == .all ? .gmail : mail.account,
+            from: mail.accountID,
             to: "",
             subject: "Fwd: \(mail.subject)",
             body: quoted.joined(separator: "\n")
@@ -244,9 +345,9 @@ struct MailActions {
 
     // MARK: Helpers
 
-    private func remove(_ ids: [String], as kind: Removal, verb: String, countFirst: Bool = false, isBulk: Bool? = nil) {
+    private func remove(_ ids: [String], as kind: Removal, verb: String, countFirst: Bool = false, isBulk: Bool? = nil, leavesFeed: Bool = true) {
         var removed: [MailStore.Removed] = []
-        withAnimation(animation) { removed = store.remove(ids, as: kind) }
+        withAnimation(animation) { removed = store.remove(ids, as: kind, leavesFeed: leavesFeed) }
         guard !removed.isEmpty else { return }
         finish(ids)
         let bulk = isBulk ?? (removed.count > 1)

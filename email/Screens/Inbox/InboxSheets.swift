@@ -38,7 +38,7 @@ struct FilterTraySheet: View {
 
             group("Sort by", FilterState.Sort.allCases, title: \.title) { store.filter.sort == $0 } toggle: { store.filter.sort = $0 }
             group("Show only", FilterState.Show.allCases, title: \.title) { store.filter.show.contains($0) } toggle: { store.filter.show.formSymmetricDifference([$0]) }
-            group("Accounts", AccountKind.mailAccounts, title: \.name) { store.filter.accounts.contains($0) } toggle: { store.filter.accounts.formSymmetricDifference([$0]) }
+            group("Accounts", store.connectedAccounts, title: \.name) { store.filter.accounts.contains($0.id) } toggle: { store.filter.accounts.formSymmetricDifference([$0.id]) }
             group("Category", FilterCategory.allCases, title: \.title) { store.filter.categories.contains($0) } toggle: { store.filter.categories.formSymmetricDifference([$0]) }
             group("Date", FilterState.DateRange.allCases, title: \.title) { store.filter.date == $0 } toggle: { store.filter.date = $0 }
 

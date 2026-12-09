@@ -114,10 +114,16 @@ named Cloudflare tunnel keeps one.
 | GET | `/oauth/google/callback` | Google → here → `emaildan://oauth?status=ok` |
 | DELETE | `/v1/accounts/{id}` | revoke + forget (Gmail untouched) |
 | GET | `/v1/accounts/{id}/labels` | move destinations |
+| PATCH | `/v1/accounts/{id}` `{nickname}` | display name; empty clears it |
+| GET | `/v1/accounts/{id}/folders` | roles (inbox … trash) then labels: `{id, role, name, path, parent_id, unread, total}` |
+| POST | `/v1/accounts/{id}/folders` `{name, parent_id?}` | create a label (409 if the name exists); returns the full list |
+| PATCH | `/v1/accounts/{id}/folders/{label_id}` `{name}` | rename; child labels follow |
+| DELETE | `/v1/accounts/{id}/folders/{label_id}` | delete the label (mail stays) |
+| GET | `/v1/folders/{folder}/messages?account_id=&cursor=&limit=` | one page of a folder, read live from Gmail. A role without `account_id` merges every account newest first; a label needs `account_id` |
 | GET | `/v1/sync?since=N` | changes after cursor N: `messages` (upserts), `removed`, `accounts`, `cursor`, `has_more` |
 | POST | `/v1/sync/refresh` | pull to refresh: sync providers now (waits ≤ 20 s) |
 | GET | `/v1/messages/{id}/body` | `{html, text}` as sent |
-| POST | `/v1/messages/actions` `{op, ids, until?, label_id?}` | archive, unarchive, trash, untrash, read, unread, pin, unpin, snooze, unsnooze, move, unmove |
+| POST | `/v1/messages/actions` `{op, ids, until?, label_id?, from_label_id?}` | archive, unarchive, trash, untrash, read, unread, pin, unpin, snooze, unsnooze, move, unmove |
 | POST | `/v1/messages/send` | `{account_id, to, cc, subject, body, reply_to_id?}` |
 
 The sync cursor is a Postgres sequence; writers hold a short transaction lock while numbering, so numbers

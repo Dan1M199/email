@@ -5,15 +5,6 @@ import SwiftData
 import SwiftUI
 import UIKit
 
-/// A connected mailbox as Settings, Compose and the switcher show it.
-struct ConnectedAccount: Identifiable, Hashable {
-    let id: String
-    let kind: AccountKind
-    let email: String
-    let needsReauth: Bool
-    let lastSyncAt: Date?
-}
-
 /// Keeps the SwiftData cache and the MailStore in step with the backend (SPEC A2, C13):
 /// - the app reads the cache first, so it opens instantly and works offline;
 /// - every action is applied locally at once and queued in the outbox, then replayed in order;
@@ -32,10 +23,14 @@ final class SyncEngine {
     @ObservationIgnored private let context: ModelContext
     @ObservationIgnored private var flushTask: Task<Void, Never>?
     @ObservationIgnored private var syncTask: Task<Outcome, Never>?
-    @ObservationIgnored private var labelCache: [String: [MailLabel]] = [:]
     /// When each message's last queued action reached the server. A delta fetched before that moment
     /// may describe the message as it was, so it's skipped for that message.
     @ObservationIgnored private var confirmedAt: [String: Date] = [:]
+    /// Body downloads in flight, shared by prefetch and open so a message is never fetched twice.
+    @ObservationIgnored private var bodyTasks: [String: Task<BodyDTO, Error>] = [:]
+    /// Rows that came into view, newest last; only the latest few are kept (scrolled-past ones drop).
+    @ObservationIgnored private var prefetchQueue: [String] = []
+    @ObservationIgnored private var prefetchesRunning = 0
 
     private var cursorKey: String { "syncCursor:\(session.serverURL.absoluteString)" }
     private var cursor: Int {
@@ -58,7 +53,7 @@ final class SyncEngine {
 
     private func loadCache() {
         let accounts = (try? context.fetch(FetchDescriptor<CachedAccount>(sortBy: [SortDescriptor(\.order)]))) ?? []
-        store.connectedAccounts = accounts.compactMap(\.dto).map(Self.account)
+        store.connectedAccounts = ConnectedAccount.named(accounts.compactMap(\.dto).map(Self.account))
         let rows = (try? context.fetch(FetchDescriptor<CachedMessage>(predicate: #Predicate { !$0.hidden }))) ?? []
         store.replaceAll(rows.compactMap { row in row.dto.map { Self.mail($0, body: row.bodyText) } })
     }
@@ -72,8 +67,11 @@ final class SyncEngine {
         try? context.delete(model: PendingOp.self)
         try? context.save()
         UserDefaults.standard.removeObject(forKey: cursorKey)
-        labelCache = [:]
+        UserDefaults.standard.removeObject(forKey: "folderCache")
         confirmedAt = [:]
+        bodyTasks.values.forEach { $0.cancel() }
+        bodyTasks = [:]
+        prefetchQueue = []
     }
 
     // MARK: - Actions (called by MailStore)
@@ -92,11 +90,17 @@ final class SyncEngine {
         let ids = op.ids
         let rows = (try? context.fetch(FetchDescriptor<CachedMessage>(predicate: #Predicate { ids.contains($0.id) }))) ?? []
         for row in rows {
+            // Moves only touch the inbox cache when they take mail out of (or back into) the inbox.
+            let fromInbox = op.fromLabelID == nil || op.fromLabelID == MailLabel.inbox.id
             switch op.kind {
-            case .archive, .trash, .move:
+            case .archive, .trash:
                 row.hidden = true
-            case .unarchive, .untrash, .unmove:
+            case .move:
+                if fromInbox && op.labelID != MailLabel.inbox.id { row.hidden = true }
+            case .unarchive, .untrash:
                 row.hidden = false
+            case .unmove:
+                if fromInbox { row.hidden = false }
             case .read, .unread, .pin, .unpin, .snooze, .unsnooze:
                 guard var dto = row.dto else { continue }
                 switch op.kind {
@@ -266,7 +270,11 @@ final class SyncEngine {
         try? context.delete(model: CachedMessage.self, where: #Predicate { !liveAccounts.contains($0.accountID) })
         try? context.save()
 
-        store.connectedAccounts = delta.accounts.map(Self.account)
+        let named = ConnectedAccount.named(delta.accounts.map(Self.account))
+        if named != store.connectedAccounts {
+            store.connectedAccounts = named
+            store.accountsChanged()
+        }
         withAnimation(DS.Motion.standard) {
             store.applyServer(upserts: upserts, removed: removed, liveAccountIDs: liveAccounts)
         }
@@ -274,15 +282,16 @@ final class SyncEngine {
 
     // MARK: - Body, labels, send
 
-    /// The email as sent: cached after the first download.
+    /// The email as sent: cached after the first download. A prefetch already under way is joined.
     func body(for mailID: String) async throws -> BodyDTO {
+        if let cached = cachedBody(mailID) { return cached }
+        if let running = bodyTasks[mailID] { return try await running.value }
+        let task = Task<BodyDTO, Error> { [api] in try await api.get("/v1/messages/\(mailID)/body") }
+        bodyTasks[mailID] = task
+        defer { bodyTasks[mailID] = nil }
+        let body = try await task.value
         let id = mailID
-        let row = try? context.fetch(FetchDescriptor<CachedMessage>(predicate: #Predicate { $0.id == id })).first
-        if let row, row.bodyFetched {
-            return BodyDTO(html: row.bodyHTML, text: row.bodyText)
-        }
-        let body: BodyDTO = try await api.get("/v1/messages/\(mailID)/body")
-        if let row {
+        if let row = try? context.fetch(FetchDescriptor<CachedMessage>(predicate: #Predicate { $0.id == id })).first {
             row.bodyFetched = true
             row.bodyHTML = body.html
             row.bodyText = body.text
@@ -292,18 +301,99 @@ final class SyncEngine {
         return body
     }
 
-    func labels(accountID: String) async throws -> [MailLabel] {
-        if let cached = labelCache[accountID] { return cached }
-        let labels: [MailLabel] = try await api.get("/v1/accounts/\(accountID)/labels")
-        labelCache[accountID] = labels
-        return labels
+    private func cachedBody(_ mailID: String) -> BodyDTO? {
+        let id = mailID
+        guard let row = try? context.fetch(FetchDescriptor<CachedMessage>(predicate: #Predicate { $0.id == id })).first,
+              row.bodyFetched else { return nil }
+        return BodyDTO(html: row.bodyHTML, text: row.bodyText)
+    }
+
+    /// Prefetch before the tap (C11): rows ask as they come into view and again on touch-down, so the
+    /// message is usually ready before it opens. Two at a time, latest rows first; `urgent` (a finger
+    /// is on the row) jumps the queue.
+    func prefetchBody(_ mailID: String, urgent: Bool = false) {
+        guard bodyTasks[mailID] == nil, cachedBody(mailID) == nil else { return }
+        prefetchQueue.removeAll { $0 == mailID }
+        prefetchQueue.append(mailID)
+        if prefetchQueue.count > Self.prefetchDepth { prefetchQueue.removeFirst(prefetchQueue.count - Self.prefetchDepth) }
+        if urgent {
+            prefetchQueue.removeLast()
+            Task { _ = try? await body(for: mailID) }
+            return
+        }
+        pumpPrefetch()
+    }
+
+    private static let prefetchDepth = 10
+    private static let prefetchConcurrency = 2
+
+    private func pumpPrefetch() {
+        while prefetchesRunning < Self.prefetchConcurrency, let id = prefetchQueue.popLast() {
+            prefetchesRunning += 1
+            Task {
+                _ = try? await body(for: id)
+                prefetchesRunning -= 1
+                pumpPrefetch()
+            }
+        }
+    }
+
+    // MARK: - Folders (C2.2)
+
+    /// The account's folders with counts, roles first then labels in tree order.
+    func folders(accountID: String) async throws -> [FolderInfo] {
+        let folders: [FolderDTO] = try await api.get("/v1/accounts/\(accountID)/folders")
+        return folders.map(\.info).nested()
+    }
+
+    /// One page of a folder: for one account, or a role across every account (All mail).
+    func folderPage(_ selection: MailboxSelection, cursor: String?) async throws -> (mails: [Mail], cursor: String?) {
+        var query = ["limit": "30"]
+        if let id = selection.scope.accountID { query["account_id"] = id }
+        if let cursor { query["cursor"] = cursor }
+        let page: FolderPageDTO = try await api.get("/v1/folders/\(selection.folder.wireID)/messages", query: query)
+        return (page.messages.map { Self.mail($0, body: nil) }, page.cursor)
+    }
+
+    func createFolder(accountID: String, name: String, parentID: String?) async throws -> [FolderInfo] {
+        struct Body: Encodable { let name: String; let parentId: String? }
+        let folders: [FolderDTO] = try await api.post("/v1/accounts/\(accountID)/folders", body: Body(name: name, parentId: parentID))
+        return folders.map(\.info).nested()
+    }
+
+    func renameFolder(accountID: String, labelID: String, name: String) async throws -> [FolderInfo] {
+        struct Body: Encodable { let name: String }
+        let folders: [FolderDTO] = try await api.patch("/v1/accounts/\(accountID)/folders/\(labelID)", body: Body(name: name))
+        return folders.map(\.info).nested()
+    }
+
+    func deleteFolder(accountID: String, labelID: String) async throws -> [FolderInfo] {
+        let folders: [FolderDTO] = try await api.delete("/v1/accounts/\(accountID)/folders/\(labelID)")
+        return folders.map(\.info).nested()
+    }
+
+    /// Settings → the account → Name. Empty clears it.
+    func setNickname(accountID: String, nickname: String) async throws {
+        struct Body: Encodable { let nickname: String }
+        let dto: AccountDTO = try await api.patch("/v1/accounts/\(accountID)", body: Body(nickname: nickname))
+        var accounts = store.connectedAccounts
+        if let index = accounts.firstIndex(where: { $0.id == accountID }) {
+            accounts[index].nickname = dto.nickname
+        }
+        store.connectedAccounts = ConnectedAccount.named(accounts)
+        // Keep the cache in step, so a relaunch shows the new name before the next sync.
+        let id = accountID
+        if let row = try? context.fetch(FetchDescriptor<CachedAccount>(predicate: #Predicate { $0.id == id })).first {
+            row.payload = (try? JSONEncoder().encode(dto)) ?? row.payload
+            try? context.save()
+        }
     }
 
     /// Sends now (the caller already waited out the Undo window, C7). Keeps running briefly if the app
     /// goes to the background mid-send.
     func send(_ draft: ComposeDraft) async throws {
-        guard let account = store.connectedAccounts.first(where: { $0.kind == draft.from }) else {
-            throw APIError(kind: .server(0), message: "Connect \(draft.from.name) to send from it")
+        guard let account = store.account(id: draft.from) else {
+            throw APIError(kind: .server(0), message: "Connect an account to send from it")
         }
         struct Body: Encodable {
             let accountId: String
@@ -378,7 +468,7 @@ final class SyncEngine {
     func disconnect(_ account: ConnectedAccount) async -> Bool {
         do {
             try await api.send("DELETE", "/v1/accounts/\(account.id)")
-            labelCache[account.id] = nil
+            store.folders[account.id] = nil
             await sync()
             return true
         } catch {
@@ -393,6 +483,7 @@ final class SyncEngine {
             id: dto.id,
             kind: AccountKind(provider: dto.provider),
             email: dto.email,
+            nickname: dto.nickname,
             needsReauth: dto.status == "needs_reauth",
             lastSyncAt: dto.lastSyncAt
         )
@@ -427,7 +518,9 @@ final class SyncEngine {
             hasListUnsubscribe: dto.hasListUnsubscribe,
             summary: classification?.summary,
             cc: dto.cc.isEmpty ? nil : recipientsLine(dto.cc),
-            snoozedUntil: dto.snoozedUntil
+            snoozedUntil: dto.snoozedUntil,
+            isInInbox: dto.inInbox ?? true,
+            toInitials: dto.to.first.map { initials($0.name.isEmpty ? $0.email : $0.name) } ?? "?"
         )
     }
 

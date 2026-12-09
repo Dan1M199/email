@@ -17,16 +17,17 @@ struct MailActionsMenu: View {
     @Environment(Router.self) private var router
     @Environment(UndoCenter.self) private var undo
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.mailFolder) private var folder
 
     private var actions: MailActions {
-        MailActions(store: store, undo: undo, router: router, reduceMotion: reduceMotion)
+        MailActions(store: store, undo: undo, router: router, reduceMotion: reduceMotion, folder: folder)
     }
 
     var body: some View {
         let id = mail.id
         if showsOpen {
             Button("Open", systemImage: "envelope.open") {
-                router.openMessage(id, in: context)
+                router.openMessage(id, in: context, folder: folder)
             }
         }
         ControlGroup {
@@ -36,8 +37,12 @@ struct MailActionsMenu: View {
             Button("Forward", systemImage: "arrowshape.turn.up.right") { actions.forward(mail) }
         }
         ControlGroup {
-            menuButton(.archive)
-            menuButton(.delete, role: .destructive)
+            if let archive = folder.archiveAction(for: mail) {
+                Button(archive.title, systemImage: archive.systemImage) { actions.perform(archive, on: [id]) }
+            }
+            if let delete = folder.deleteAction(for: mail) {
+                Button(delete.title, systemImage: delete.systemImage, role: .destructive) { actions.perform(delete, on: [id]) }
+            }
         }
         ControlGroup {
             menuButton(.toggleRead)
@@ -46,18 +51,22 @@ struct MailActionsMenu: View {
         if mail.snoozedUntil != nil {
             Button("Move to inbox", systemImage: "tray") { actions.unsnooze(mail) }
         }
-        SnoozeMenu { date in
-            actions.snooze([id], until: date)
-        } pick: {
-            router.snoozeRequest = [id]
+        if folder.allowsSnooze {
+            SnoozeMenu { date in
+                actions.snooze([id], until: date)
+            } pick: {
+                router.snoozeRequest = [id]
+            }
         }
-        // The account's labels load from the server, so they're picked in the Move sheet.
-        Button("Move to…", systemImage: SwipeAction.move.icon) { router.moveRequest = [id] }
-        Button("Mute thread", systemImage: "bell.slash") { actions.mute(mail) }
-        if mail.hasListUnsubscribe {
-            menuButton(.unsubscribe)
+        // The account's folders load from the server, so they're picked in the Move sheet.
+        Button("Move to…", systemImage: SwipeAction.move.icon) { actions.requestMove([id]) }
+        if folder == .inbox {
+            Button("Mute thread", systemImage: "bell.slash") { actions.mute(mail) }
+            if mail.hasListUnsubscribe {
+                menuButton(.unsubscribe)
+            }
+            Button("Block sender", systemImage: "hand.raised", role: .destructive) { actions.block(mail) }
         }
-        Button("Block sender", systemImage: "hand.raised", role: .destructive) { actions.block(mail) }
         if mail.priority.isPriority {
             Button("Not important", systemImage: "arrow.down.circle") { actions.setImportant(mail, false) }
         } else {

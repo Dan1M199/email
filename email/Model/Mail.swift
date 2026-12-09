@@ -78,9 +78,10 @@ struct Mail: Identifiable, Hashable {
     }
 
     let id: String
+    /// The provider, for the badge color (B1).
     let account: AccountKind
-    /// The backend's account ID (send, labels). Nil for preview data.
-    var accountID: String?
+    /// The account it belongs to (`ConnectedAccount.id`); preview data uses the provider name.
+    var accountID: String
     var threadID: String?
     let fromName: String
     let fromEmail: String
@@ -113,6 +114,10 @@ struct Mail: Identifiable, Hashable {
 
     /// Set when snoozed; snoozed mail leaves the inbox and shows in Later → Snoozed.
     var snoozedUntil: Date?
+    /// False for mail read from another folder (Sent, Archive, a label…) that isn't also in the inbox.
+    var isInInbox = true
+    /// First recipient's initials, for rows in Sent and Drafts, which show who it went to.
+    var toInitials = "?"
 
     /// "Priya" for people; the full name for companies ("Card Services").
     var replyName: String {
@@ -169,13 +174,15 @@ struct Mail: Identifiable, Hashable {
         category == .needsReply && needsAction == .none ? "Replied" : tag
     }
 
-    /// Display data for `MessageRow`.
-    var rowData: MessageRowData {
+    /// Display data for `MessageRow`. Sent and Drafts rows name the recipient ("To Priya Shah").
+    func rowData(accountName: String, showsRecipient: Bool = false) -> MessageRowData {
         MessageRowData(
-            sender: fromName, email: fromEmail, initials: initials,
+            sender: showsRecipient ? recipients : fromName,
+            email: showsRecipient ? recipients : fromEmail,
+            initials: showsRecipient ? toInitials : initials,
             // Snoozed rows show when they come back ("Tue 8 AM").
             time: snoozedUntil.map { $0.formatted(.dateTime.weekday(.abbreviated).hour()) } ?? timeLabel,
-            subject: subject, snippet: snippet, category: displayTag, account: account, isUnread: isUnread
+            subject: subject, snippet: snippet, category: displayTag, accountName: accountName, isUnread: isUnread
         )
     }
 
@@ -198,6 +205,7 @@ extension Mail: Decodable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         account = try c.decode(AccountKind.self, forKey: .account)
+        accountID = account.rawValue
         fromName = try c.decode(String.self, forKey: .fromName)
         fromEmail = try c.decode(String.self, forKey: .fromEmail)
         initials = try c.decode(String.self, forKey: .initials)

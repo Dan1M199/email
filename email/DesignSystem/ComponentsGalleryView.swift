@@ -14,9 +14,9 @@ struct ComponentsGalleryView: View {
     @State private var unsubscribed = false
 
     private let rows: [MessageRowData] = [
-        .init(sender: "Priya Shah", email: "priya.shah@example.com", initials: "PS", time: "9:41 AM", subject: "Pipeline review moved to Thursday", snippet: "Can we push the Databricks walkthrough to Thursday? Marcus is out.", category: "Reply needed", account: .outlook, isUnread: true),
-        .init(sender: "Card Services", email: "statements@cardservices.example", initials: "CS", time: "8:15 AM", subject: "Your statement is ready", snippet: "Payment due Dec 18. Tap to view your December statement.", category: "Bill due", account: .gmail, isUnread: true),
-        .init(sender: "Marcus Lee", email: "marcus.lee@example.com", initials: "ML", time: "Yesterday", subject: "Saturday plans?", snippet: "Thinking about the farmers market then lunch. Bring the kids?", category: "People", account: .icloud),
+        .init(sender: "Priya Shah", email: "priya.shah@example.com", initials: "PS", time: "9:41 AM", subject: "Pipeline review moved to Thursday", snippet: "Can we push the Databricks walkthrough to Thursday? Marcus is out.", category: "Reply needed", accountName: "Outlook", isUnread: true),
+        .init(sender: "Card Services", email: "statements@cardservices.example", initials: "CS", time: "8:15 AM", subject: "Your statement is ready", snippet: "Payment due Dec 18. Tap to view your December statement.", category: "Bill due", accountName: "Gmail", isUnread: true),
+        .init(sender: "Marcus Lee", email: "marcus.lee@example.com", initials: "ML", time: "Yesterday", subject: "Saturday plans?", snippet: "Thinking about the farmers market then lunch. Bring the kids?", category: "People", accountName: "iCloud"),
     ]
 
     var body: some View {

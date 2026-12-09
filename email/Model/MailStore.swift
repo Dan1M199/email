@@ -11,8 +11,13 @@ final class MailStore {
     /// and send the inverse to the server.
     struct Removed {
         let mail: Mail
-        let index: Int
+        /// Where it sat in the inbox list (nil: it wasn't there, or stayed).
+        var index: Int?
         var kind: Removal = .archive
+        /// Where it sat in the open folder's list (nil: it wasn't there, or stayed).
+        var feedIndex: Int?
+        /// Restore / Not junk / Move to Inbox added it to the inbox list; Undo takes it out again.
+        var addedToInbox = false
     }
 
     // MARK: Data
@@ -21,7 +26,7 @@ final class MailStore {
     /// "Sorted 38 new emails overnight". Nil until AI classification runs (M5): the hero card shows
     /// "Sorting paused" with unread counts instead (C13).
     let overnightSorted: Int?
-    /// Connected mailboxes (live). Empty in previews.
+    /// Connected mailboxes, in switcher order, named (`ConnectedAccount.named`). Previews get one per provider.
     var connectedAccounts: [ConnectedAccount] = []
     /// Set to show an error toast (with the `.error` haptic) from places that have no UndoCenter.
     private(set) var errorNotice: ErrorNotice?
@@ -40,17 +45,54 @@ final class MailStore {
 
     // MARK: UI state
 
-    var selectedAccount: AccountKind {
-        didSet { UserDefaults.standard.set(selectedAccount.rawValue, forKey: Self.accountKey) }
+    /// What the Inbox shows (C2.2): a scope (All mail or one account) and a folder in it.
+    var mailbox: MailboxSelection {
+        didSet {
+            guard mailbox != oldValue else { return }
+            UserDefaults.standard.set(try? JSONEncoder().encode(mailbox), forKey: Self.mailboxKey)
+        }
     }
     var filter = FilterState()
+
+    // MARK: Folders (C2.2)
+
+    /// Each account's folders (`GET /v1/accounts/{id}/folders`), roles first then labels in tree order.
+    var folders: [String: [FolderInfo]] = [:] {
+        // Cached data first (C11): the last lists, counts included, show at once on the next launch
+        // while fresh ones load.
+        didSet {
+            guard persistsFolders, folders != oldValue else { return }
+            UserDefaults.standard.set(try? JSONEncoder().encode(folders), forKey: Self.foldersKey)
+        }
+    }
+    @ObservationIgnored private var persistsFolders = false
+    /// Accounts whose folder list failed to load, with the reason.
+    var folderErrors: [String: String] = [:]
+    /// Folders pinned to the switcher's first page.
+    var favorites: [FavoriteFolder] {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(favorites), forKey: Self.favoritesKey) }
+    }
+    /// The open folder's mail when it's read from the server (Sent, Trash, a label…), newest first.
+    var feedMails: [Mail] = []
+    var feedPhase = FeedPhase.idle
+    /// Next page of the open folder; nil when there's no more.
+    var feedCursor: String?
+    /// The selection `feedMails` belongs to.
+    @ObservationIgnored var feedKey = ""
+    /// When each account's folder list was last fetched (the switcher refreshes it at most once a minute).
+    @ObservationIgnored var foldersFetchedAt: [String: Date] = [:]
+    /// Folders opened this session, so going back to one shows it at once while it refreshes.
+    @ObservationIgnored var feedCache: [String: (mails: [Mail], cursor: String?)] = [:]
+    @ObservationIgnored var feedPrefetches: Set<String> = []
     var askTurns: [AskTurn] = []
     var drop: DropSession?
     var cleanup = CleanupState()
     var eventResponses: [String: Bool] = [:]
     var nudged: Set<String> = []
 
-    private static let accountKey = "lastAccount"
+    private static let mailboxKey = "lastMailbox"
+    private static let favoritesKey = "favoriteFolders"
+    private static let foldersKey = "folderCache"
     private static let streakKey = "dropStreak"
     private static let lastDropKey = "dropLastFinished"
 
@@ -62,8 +104,11 @@ final class MailStore {
         cleanupData = bundle.cleanup
         waiting = bundle.waiting
         events = bundle.events
-        let saved = UserDefaults.standard.string(forKey: Self.accountKey).flatMap(AccountKind.init(rawValue:))
-        selectedAccount = saved ?? .all
+        mailbox = UserDefaults.standard.data(forKey: Self.mailboxKey)
+            .flatMap { try? JSONDecoder().decode(MailboxSelection.self, from: $0) } ?? MailboxSelection()
+        favorites = UserDefaults.standard.data(forKey: Self.favoritesKey)
+            .flatMap { try? JSONDecoder().decode([FavoriteFolder].self, from: $0) } ?? []
+        connectedAccounts = bundle.mails.isEmpty ? [] : ConnectedAccount.preview
         cleanup = CleanupState(remaining: bundle.cleanup.total)
         // The mockup opens Ask with its first example already answered.
         if let first = bundle.ask.first {
@@ -75,7 +120,20 @@ final class MailStore {
     static func live() -> MailStore {
         let store = MailStore(bundle: .empty, overnightSorted: .some(nil))
         store.askTurns = []
+        store.folders = UserDefaults.standard.data(forKey: foldersKey)
+            .flatMap { try? JSONDecoder().decode([String: [FolderInfo]].self, from: $0) } ?? [:]
+        store.persistsFolders = true
         return store
+    }
+
+    /// Accounts changed (sync, disconnect, rename): drop anything that points at one that's gone.
+    func accountsChanged() {
+        let ids = Set(connectedAccounts.map(\.id))
+        if let id = mailbox.scope.accountID, !ids.contains(id) { mailbox = MailboxSelection() }
+        filter.accounts.formIntersection(ids)
+        favorites.removeAll { $0.scope.accountID.map { !ids.contains($0) } ?? false }
+        // Before the accounts have loaded there's nothing to compare against; keep the cache.
+        if !ids.isEmpty { folders = folders.filter { ids.contains($0.key) } }
     }
 
     // MARK: - Server updates (SyncEngine)
@@ -87,7 +145,7 @@ final class MailStore {
     /// Applies a server delta. Keeps any body text already downloaded.
     func applyServer(upserts: [Mail], removed: Set<String>, liveAccountIDs: Set<String>) {
         mails.removeAll { mail in
-            removed.contains(mail.id) || (mail.accountID.map { !liveAccountIDs.contains($0) } ?? false)
+            removed.contains(mail.id) || !liveAccountIDs.contains(mail.accountID)
         }
         var index = Dictionary(mails.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
         for var mail in upserts {
@@ -113,21 +171,34 @@ final class MailStore {
 
     /// The mailbox name for a set of messages ("Gmail"), for error toasts.
     func accountName(for ids: [String]) -> String {
-        ids.lazy.compactMap { self.mail(id: $0)?.account.name }.first ?? "your mail"
+        ids.lazy.compactMap { self.mail(id: $0).map { self.accountName(id: $0.accountID) } }.first ?? "your mail"
     }
 
-    func connectedAccount(_ kind: AccountKind) -> ConnectedAccount? {
-        connectedAccounts.first { $0.kind == kind }
+    func account(id: String) -> ConnectedAccount? {
+        connectedAccounts.first { $0.id == id }
     }
 
-    /// The address a mailbox sends from: the connected account, else the preview placeholder.
-    func address(for kind: AccountKind) -> String {
-        connectedAccount(kind)?.email ?? (sync == nil ? kind.demoAddress : "Not connected")
+    /// "Gmail", "Work", "dan.work" (row tags, toasts).
+    func accountName(id: String) -> String {
+        account(id: id)?.name ?? "Mail"
     }
 
-    private func queue(_ kind: MailOp.Kind, _ ids: [String], until: Date? = nil, labelID: String? = nil) {
+    /// "All mail" or the account's name.
+    func name(of scope: MailboxScope) -> String {
+        switch scope {
+        case .all: AccountKind.all.name
+        case let .account(id): accountName(id: id)
+        }
+    }
+
+    /// The address an account sends from.
+    func address(for accountID: String) -> String {
+        account(id: accountID)?.email ?? "Not connected"
+    }
+
+    private func queue(_ kind: MailOp.Kind, _ ids: [String], until: Date? = nil, labelID: String? = nil, fromLabelID: String? = nil) {
         guard !ids.isEmpty else { return }
-        sync?.perform(MailOp(kind: kind, ids: ids, until: until, labelID: labelID))
+        sync?.perform(MailOp(kind: kind, ids: ids, until: until, labelID: labelID, fromLabelID: fromLabelID))
     }
 
     // MARK: - Queries
@@ -145,38 +216,61 @@ final class MailStore {
         inboxMails.filter(\.isPinned).sorted { $0.receivedAt > $1.receivedAt }
     }
 
-    /// The current Inbox list: account switcher + filter tray applied.
+    /// The open folder's list: the switcher's selection with the filter tray applied.
     var visibleMails: [Mail] {
-        filter.apply(to: inboxMails, account: selectedAccount)
+        let source: [Mail] = switch mailbox.folder {
+        case .inbox: inboxMails
+        case .role(.snoozed): snoozedMails
+        default: feedKey == mailbox.key ? feedMails : []
+        }
+        return filter.apply(to: source, scope: mailbox.scope)
     }
 
     func mail(id: String) -> Mail? {
-        mails.first { $0.id == id }
+        mails.first { $0.id == id } ?? feedMails.first { $0.id == id }
     }
 
-    func unreadCount(for account: AccountKind) -> Int {
-        inboxMails.filter { $0.isUnread && (account == .all || $0.account == account) }.count
+    /// Inbox unread for a scope (switcher rows, subline).
+    func unreadCount(for scope: MailboxScope) -> Int {
+        inboxMails.filter { $0.isUnread && (scope == .all || scope.accountID == $0.accountID) }.count
     }
 
     /// Unread count for whatever the Inbox is showing (switcher or filter-tray accounts).
     var visibleUnreadCount: Int {
+        guard mailbox.isInbox else { return visibleMails.filter(\.isUnread).count }
         if filter.accounts.isEmpty {
-            return unreadCount(for: selectedAccount)
+            return unreadCount(for: mailbox.scope)
         }
-        return filter.accounts.reduce(0) { $0 + unreadCount(for: $1) }
+        return filter.accounts.reduce(0) { $0 + unreadCount(for: .account($1)) }
     }
 
-    /// Inbox title: "All mail", "Gmail", or "2 accounts" when the tray overrides the switcher.
-    var viewTitle: String {
+    /// The one scope the title names, or nil when the filter tray shows several ("2 accounts").
+    var currentScope: MailboxScope? {
         switch filter.accounts.count {
-        case 0: selectedAccount.name
-        case 1: filter.accounts.first?.name ?? selectedAccount.name
-        default: "\(filter.accounts.count) accounts"
+        case 0: mailbox.scope
+        case 1: filter.accounts.first.map(MailboxScope.account)
+        default: nil
         }
     }
 
-    func selectAccount(_ account: AccountKind) {
-        selectedAccount = account
+    /// Inbox title: the scope's name in the inbox ("All mail", "Gmail", "2 accounts" when the tray
+    /// overrides the switcher), the folder's name anywhere else ("Sent").
+    var viewTitle: String {
+        if !mailbox.isInbox { return mailbox.folder.name }
+        switch filter.accounts.count {
+        case 0: return name(of: mailbox.scope)
+        case 1: return filter.accounts.first.map { accountName(id: $0) } ?? name(of: mailbox.scope)
+        default: return "\(filter.accounts.count) accounts"
+        }
+    }
+
+    /// Switches the Inbox to a scope's inbox (title swipe, widgets, "Show all mail").
+    func selectAccount(_ scope: MailboxScope) {
+        select(MailboxSelection(scope: scope))
+    }
+
+    func select(_ selection: MailboxSelection) {
+        mailbox = selection
         filter.accounts = []
     }
 
@@ -185,8 +279,8 @@ final class MailStore {
     private var accountScopedMails: [Mail] {
         inboxMails.filter { mail in
             filter.accounts.isEmpty
-                ? (selectedAccount == .all || mail.account == selectedAccount)
-                : filter.accounts.contains(mail.account)
+                ? (mailbox.scope == .all || mailbox.scope.accountID == mail.accountID)
+                : filter.accounts.contains(mail.accountID)
         }
     }
 
@@ -207,25 +301,45 @@ final class MailStore {
     // MARK: - Actions (each returns what Undo needs)
 
     @discardableResult
-    func remove(_ id: String, as kind: Removal = .archive) -> Removed? {
-        guard let index = mails.firstIndex(where: { $0.id == id }) else { return nil }
-        let removed = Removed(mail: mails.remove(at: index), index: index, kind: kind)
-        queue(kind.op, [id], labelID: kind.labelID)
-        return removed
+    func remove(_ id: String, as kind: Removal = .archive, leavesFeed: Bool = true) -> Removed? {
+        remove([id], as: kind, leavesFeed: leavesFeed).first
     }
 
     func restore(_ removed: Removed) {
         restore([removed])
     }
 
-    /// Removes several messages; the result restores them in their original order.
-    func remove(_ ids: some Collection<String>, as kind: Removal = .archive) -> [Removed] {
+    /// Takes messages out of the lists the action takes them out of: the inbox when it leaves the
+    /// inbox, the open folder when `leavesFeed`. Restore-type moves add them to the inbox. The result
+    /// puts everything back in its original place.
+    func remove(_ ids: some Collection<String>, as kind: Removal = .archive, leavesFeed: Bool = true) -> [Removed] {
         let set = Set(ids)
-        let removed = mails.enumerated()
-            .filter { set.contains($0.element.id) }
-            .map { Removed(mail: $0.element, index: $0.offset, kind: kind) }
-        mails.removeAll { set.contains($0.id) }
-        queue(kind.op, removed.map(\.mail.id), labelID: kind.labelID)
+        var found: [String: Removed] = [:]
+        if kind.leavesInbox {
+            for (index, mail) in mails.enumerated() where set.contains(mail.id) {
+                found[mail.id] = Removed(mail: mail, index: index, kind: kind)
+            }
+            mails.removeAll { set.contains($0.id) }
+        }
+        if leavesFeed {
+            for (index, mail) in feedMails.enumerated() where set.contains(mail.id) {
+                found[mail.id, default: Removed(mail: mail, kind: kind)].feedIndex = index
+            }
+            feedMails.removeAll { set.contains($0.id) }
+        }
+        if kind.entersInbox {
+            for id in set where found[id] != nil || feedMails.contains(where: { $0.id == id }) {
+                var item = found[id] ?? Removed(mail: feedMails.first { $0.id == id }!, kind: kind)
+                guard !mails.contains(where: { $0.id == id }) else { continue }
+                var mail = item.mail
+                mail.isInInbox = true
+                mails.append(mail)
+                item.addedToInbox = true
+                found[id] = item
+            }
+        }
+        let removed = ids.compactMap { found[$0] }
+        queue(kind.op, removed.map(\.mail.id), labelID: kind.labelID, fromLabelID: kind.fromLabelID)
         return removed
     }
 
@@ -233,13 +347,29 @@ final class MailStore {
     /// the server.
     func restore(_ removed: [Removed]) {
         var undone: [Removal: [String]] = [:]
-        for item in removed.sorted(by: { $0.index < $1.index }) where mail(id: item.mail.id) == nil {
-            mails.insert(item.mail, at: min(item.index, mails.count))
+        for item in removed {
+            if item.addedToInbox { mails.removeAll { $0.id == item.mail.id } }
+        }
+        for item in removed.sorted(by: { ($0.index ?? 0) < ($1.index ?? 0) }) {
+            if let index = item.index, !mails.contains(where: { $0.id == item.mail.id }) {
+                mails.insert(item.mail, at: min(index, mails.count))
+            }
+        }
+        for item in removed.sorted(by: { ($0.feedIndex ?? 0) < ($1.feedIndex ?? 0) }) {
+            if let index = item.feedIndex, !feedMails.contains(where: { $0.id == item.mail.id }) {
+                feedMails.insert(item.mail, at: min(index, feedMails.count))
+            }
             undone[item.kind, default: []].append(item.mail.id)
         }
         for (kind, ids) in undone {
-            queue(kind.inverse, ids, labelID: kind.labelID)
+            queue(kind.inverse, ids, labelID: kind.labelID, fromLabelID: kind.fromLabelID)
         }
+    }
+
+    /// Applies a change to a message wherever it's listed (inbox and the open folder).
+    private func update(_ id: String, _ change: (inout Mail) -> Void) {
+        if let index = mails.firstIndex(where: { $0.id == id }) { change(&mails[index]) }
+        if let index = feedMails.firstIndex(where: { $0.id == id }) { change(&feedMails[index]) }
     }
 
     /// Every inbox message from the same sender (block, unsubscribe).
@@ -253,14 +383,14 @@ final class MailStore {
     }
 
     func setPinned(_ id: String, _ pinned: Bool) {
-        guard let index = mails.firstIndex(where: { $0.id == id }), mails[index].isPinned != pinned else { return }
-        mails[index].isPinned = pinned
+        guard let mail = mail(id: id), mail.isPinned != pinned else { return }
+        update(id) { $0.isPinned = pinned }
         queue(pinned ? .pin : .unpin, [id])
     }
 
     func setUnread(_ id: String, _ unread: Bool) {
-        guard let index = mails.firstIndex(where: { $0.id == id }), mails[index].isUnread != unread else { return }
-        mails[index].isUnread = unread
+        guard let mail = mail(id: id), mail.isUnread != unread else { return }
+        update(id) { $0.isUnread = unread }
         queue(unread ? .unread : .read, [id])
     }
 
@@ -275,6 +405,10 @@ final class MailStore {
     }
 
     func snooze(_ id: String, until date: Date?) {
+        if !mails.contains(where: { $0.id == id }), date != nil, let mail = feedMails.first(where: { $0.id == id }) {
+            // Snoozing from another folder: it comes back to the inbox when due, so it's tracked there.
+            mails.append(mail)
+        }
         guard let index = mails.firstIndex(where: { $0.id == id }), mails[index].snoozedUntil != date else { return }
         mails[index].snoozedUntil = date
         if let date {

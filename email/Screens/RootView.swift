@@ -34,16 +34,24 @@ struct RootView: View {
                 .animation(DS.Motion.quick, value: keyboardVisible)
                 .animation(DS.Motion.standard, value: router.isSelecting)
         }
+        // Stage the focus behind the avatar menu (C11).
+        .scaleEffect(router.showAvatarMenu && !reduceMotion ? DS.Focus.scale : 1)
+        .blur(radius: router.showAvatarMenu && !reduceMotion ? DS.Focus.blur : 0)
+        .animation(reduceMotion ? DS.Motion.reduced : DS.Motion.dim, value: router.showAvatarMenu)
+        .background { DS.Color.bg.ignoresSafeArea() }
         .overlay(alignment: .topTrailing) {
             avatarMenu
-                .animation(DS.Motion.quick, value: router.showAvatarMenu)
+                .animation(reduceMotion ? DS.Motion.reduced : DS.Motion.byUse("avatarMenu", full: DS.Motion.quick), value: router.showAvatarMenu)
+                .onChange(of: router.showAvatarMenu) { _, shown in
+                    if !shown { DS.Motion.recordUse("avatarMenu") }
+                }
         }
         .overlay(alignment: .bottom) {
             ToastHost(bottomPadding: toastPadding)
         }
-        .floatingSheet(isPresented: $router.showFilter) { FilterTraySheet() }
-        .floatingSheet(isPresented: requestBinding(\.moveRequest)) { MoveSheet() }
-        .floatingSheet(isPresented: requestBinding(\.snoozeRequest)) { SnoozeSheet() }
+        .floatingSheet(isPresented: $router.showFilter, usageKey: "filterTray") { FilterTraySheet() }
+        .floatingSheet(isPresented: requestBinding(\.moveRequest), usageKey: "move") { MoveSheet() }
+        .floatingSheet(isPresented: requestBinding(\.snoozeRequest), usageKey: "snooze") { SnoozeSheet() }
         .sheet(isPresented: $router.showCompose) {
             ComposeView()
                 .presentationDetents([.large])
@@ -61,17 +69,16 @@ struct RootView: View {
         .onChange(of: appearance, initial: true) { _, value in value.apply() }
         .onChange(of: store.errorNotice) { _, notice in
             guard let notice else { return }
-            toasts.signalError()
-            toasts.show(notice.message)
+            toasts.showError(notice.message)
         }
         .onChange(of: router.path) {
             router.showAvatarMenu = false
-            router.closeSwitcher(flying: store.currentMailbox, reduceMotion: true)
+            router.closeSwitcher(reduceMotion: true)
             router.openSwipeID = nil
         }
         .onChange(of: router.tab) {
             router.showAvatarMenu = false
-            if router.tab != .inbox { router.closeSwitcher(flying: store.currentMailbox, reduceMotion: true) }
+            if router.tab != .inbox { router.closeSwitcher(reduceMotion: true) }
             router.openSwipeID = nil
             if router.isSelecting { router.endSelection() }
         }
@@ -149,7 +156,7 @@ struct RootView: View {
             .animation(reduceMotion ? DS.Motion.reduced : DS.Motion.dim, value: router.showSwitcher)
             .allowsHitTesting(router.showSwitcher)
             .onTapGesture {
-                router.closeSwitcher(flying: store.currentMailbox, reduceMotion: reduceMotion)
+                router.closeSwitcher(reduceMotion: reduceMotion)
             }
             .accessibilityHidden(true)
     }
@@ -215,13 +222,13 @@ struct RootView: View {
     @ViewBuilder
     private func destination(for route: Route) -> some View {
         switch route {
-        case let .message(id, context, prefill, zoomSource):
+        case let .message(id, context, prefill, zoomSource, folder):
             if let zoomSource {
                 // C4.1: the row card expands into the page.
-                MessageView(startID: id, context: context, prefill: prefill)
+                MessageView(startID: id, context: context, prefill: prefill, folder: folder)
                     .navigationTransition(.zoom(sourceID: zoomSource, in: zoomNamespace))
             } else {
-                MessageView(startID: id, context: context, prefill: prefill)
+                MessageView(startID: id, context: context, prefill: prefill, folder: folder)
             }
         case .cleanup:
             CleanupView()
@@ -229,8 +236,8 @@ struct RootView: View {
             SettingsView()
         case let .settingsPage(page):
             SettingsDetailView(page: page)
-        case let .account(account):
-            AccountDetailView(account: account)
+        case let .account(accountID):
+            AccountDetailView(accountID: accountID)
         case .addAccount:
             AddAccountView()
         case .components:

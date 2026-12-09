@@ -73,7 +73,8 @@ struct MessageRowData: Identifiable {
     var subject: String
     var snippet: String
     var category: String
-    var account: AccountKind
+    /// The account tag ("Gmail", "Work").
+    var accountName: String
     var isUnread = false
 }
 
@@ -119,7 +120,7 @@ struct MessageRow<Accessory: View>: View {
                     if !message.category.isEmpty {
                         Tag(title: message.category, variant: isSelected ? .card : .soft)
                     }
-                    Tag(title: message.account.name, variant: .outline)
+                    Tag(title: message.accountName, variant: .outline)
                     Spacer(minLength: 0)
                     accessory()
                 }
@@ -278,8 +279,8 @@ private struct CardsPreview: View {
                         HeroChip(title: "1 bill due")
                     }
                 }
-                MessageRow(message: .init(sender: "Priya Shah", email: "priya@example.com", initials: "PS", time: "9:41 AM", subject: "Pipeline review moved to Thursday", snippet: "Can we push the Databricks walkthrough to Thursday?", category: "Reply needed", account: .outlook, isUnread: true))
-                MessageRow(message: .init(sender: "Card Services", email: "cards@bank.example", initials: "CS", time: "8:15 AM", subject: "Your statement is ready", snippet: "Payment due Dec 18. Tap to view your December statement.", category: "Bill due", account: .gmail), isSelected: true)
+                MessageRow(message: .init(sender: "Priya Shah", email: "priya@example.com", initials: "PS", time: "9:41 AM", subject: "Pipeline review moved to Thursday", snippet: "Can we push the Databricks walkthrough to Thursday?", category: "Reply needed", accountName: "Outlook", isUnread: true))
+                MessageRow(message: .init(sender: "Card Services", email: "cards@bank.example", initials: "CS", time: "8:15 AM", subject: "Your statement is ready", snippet: "Payment due Dec 18. Tap to view your December statement.", category: "Bill due", accountName: "Gmail"), isSelected: true)
                 SegmentedControl(options: ["System", "Day", "Night"], selection: $appearance) { $0 }
                 SegmentedControl(options: ["Subscriptions", "Old promos", "Large"], selection: $cleanupTab, size: .compact) { $0 }
                 SettingsGroup(label: "Inbox") {

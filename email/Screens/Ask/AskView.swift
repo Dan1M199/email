@@ -147,14 +147,9 @@ struct AskView: View {
         guard !question.isEmpty, pendingQuestion == nil else { return }
         input = ""
         inputFocused = false
-        withAnimation(DS.Motion.quick) { pendingQuestion = question }
-        Task {
-            try? await Task.sleep(for: .milliseconds(700))
-            withAnimation(DS.Motion.standard) {
-                pendingQuestion = nil
-                store.ask(question)
-            }
-        }
+        // Answers come from mail already on the phone, so they show at once (C11: no artificial wait).
+        // TODO(spec): the AI path (M6) sets `pendingQuestion` to show the skeleton while it streams.
+        withAnimation(DS.Motion.standard) { store.ask(question) }
     }
 }
 
@@ -325,7 +320,6 @@ private struct AskResponseView: View {
 
 /// Shimmering skeleton shown while the answer is "thinking".
 private struct AnswerSkeleton: View {
-    @State private var dim = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -339,11 +333,7 @@ private struct AnswerSkeleton: View {
         .padding(DS.Space.cardPadAnswer)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(DS.Color.card, in: .ds(DS.Radius.r30))
-        .opacity(dim ? 0.55 : 1)
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { dim = true }
-        }
+        .shimmer()
         .accessibilityElement()
         .accessibilityLabel("Searching your mail")
     }

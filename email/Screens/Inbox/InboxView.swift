@@ -100,7 +100,7 @@ struct InboxView: View {
                 withAnimation(motion(DS.Motion.standard)) {
                     proxy.scrollTo(ScrollAnchor.top, anchor: .top)
                 } completion: {
-                    router.openSwitcher(current: store.currentMailbox, reduceMotion: reduceMotion)
+                    router.openSwitcher(selection: store.mailbox, scope: store.currentScope, reduceMotion: reduceMotion)
                 }
             }
             .onChange(of: router.scrollToTopRequest) {
@@ -109,6 +109,8 @@ struct InboxView: View {
             }
         }
         .background(DS.Color.bg)
+        // Folders other than Inbox and Snoozed are read from the server when they're opened.
+        .task(id: store.mailbox) { await store.openFeed() }
         .sensoryFeedback(.impact(weight: .light), trigger: refreshTick)
         .sensoryFeedback(.selection, trigger: rangeTick)
         .onChange(of: displayedIDs) { _, ids in
@@ -125,7 +127,7 @@ struct InboxView: View {
     // MARK: - Below the header
 
     /// Everything under the title. While the account dropdown is open it stays in place under the
-    /// scrim, scaled to 0.98 from the top; tapping the scrim closes the dropdown.
+    /// scrim, scaled to 0.96 from the top and softly blurred (C11 staging); tapping the scrim closes it.
     private var belowHeader: some View {
         VStack(alignment: .leading, spacing: DS.Space.stack) {
             Group {
@@ -133,7 +135,8 @@ struct InboxView: View {
                 if store.filter.isActive {
                     activeFilterRow
                 }
-                if showShelf {
+                // Widgets and the AI card describe the inbox, so other folders leave them out.
+                if showShelf && store.mailbox.isInbox {
                     WidgetShelf()
                 }
             }
@@ -144,6 +147,7 @@ struct InboxView: View {
         }
         .animation(reduceMotion ? DS.Motion.reduced : DS.Motion.dim) {
             $0.scaleEffect(router.showSwitcher && !reduceMotion ? DS.Switcher.contentScale : 1, anchor: .top)
+                .blur(radius: router.showSwitcher && !reduceMotion ? DS.Focus.blur : 0)
         }
         .overlay(alignment: .top) { switcherScrim }
         .accessibilityHidden(router.showSwitcher)
@@ -156,7 +160,8 @@ struct InboxView: View {
             VStack(alignment: .leading, spacing: DS.Space.stack) {
                 messageList
             }
-            .id(store.viewTitle)
+            .environment(\.mailFolder, store.mailbox.folder)
+            .id(store.mailbox.key + store.viewTitle)
             .transition(
                 reduceMotion
                     ? .opacity
@@ -179,7 +184,7 @@ struct InboxView: View {
             }
             .allowsHitTesting(router.showSwitcher)
             .onTapGesture {
-                router.closeSwitcher(flying: store.currentMailbox, reduceMotion: reduceMotion)
+                router.closeSwitcher(reduceMotion: reduceMotion)
             }
             .accessibilityHidden(true)
     }
@@ -202,18 +207,10 @@ struct InboxView: View {
     private var standardHeader: some View {
         HStack(alignment: .bottom, spacing: DS.Space.inner) {
             VStack(alignment: .leading, spacing: 4) {
-                // Only the number rolls; the words stay put.
-                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    Text(store.visibleUnreadCount.formatted())
-                        .contentTransition(.numericText(value: Double(store.visibleUnreadCount)))
-                    Text(" unread · \(Date.now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))")
-                        .contentTransition(.identity)
+                subline
+                AccountSwitcher(maxPanelHeight: viewportHeight - DS.Switcher.panelBottomClearance) { direction in
+                    mailboxDirection = direction
                 }
-                .textStyle(.label)
-                .foregroundStyle(DS.Color.muted)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(store.visibleUnreadCount) unread, \(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()))")
-                AccountSwitcher { direction in mailboxDirection = direction }
             }
             // The open panel hangs off the title and must draw over the avatar and the content below.
             .zIndex(1)
@@ -229,6 +226,47 @@ struct InboxView: View {
             // Tucked away while the account panel covers it, so no sliver peeks past its corner.
             .animation(DS.Motion.quick) { $0.opacity(router.showSwitcher ? 0 : 1) }
         }
+    }
+
+    /// "24 unread · Mon, Dec 7" in an inbox. In any other folder the title is the folder, so the line
+    /// names the mailbox and the folder's own number: "Gmail · 3 drafts", "All mail · 5 unread".
+    private var subline: some View {
+        let folder = store.mailbox.folder
+        let count = folderCount
+        let prefix = store.mailbox.isInbox ? "" : "\(store.name(of: store.mailbox.scope)) · "
+        let date = Date.now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        let noun: String? = switch folder.countStyle {
+        case .unread: " unread"
+        case .total: folder == .role(.drafts) ? (count == 1 ? " draft" : " drafts") : " waiting"
+        case .none: nil
+        }
+        // Only the number rolls; the words stay put.
+        return HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(prefix)
+                .contentTransition(.identity)
+            if let noun {
+                Text(count.formatted())
+                    .contentTransition(.numericText(value: Double(count)))
+                Text(store.mailbox.isInbox ? "\(noun) · \(date)" : noun)
+                    .contentTransition(.identity)
+            } else {
+                Text(date)
+                    .contentTransition(.identity)
+            }
+        }
+        .textStyle(.label)
+        .foregroundStyle(DS.Color.muted)
+        .lineLimit(1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(noun.map { "\(prefix)\(count)\($0)" } ?? "\(prefix)\(date)")
+    }
+
+    /// The subline's number: unread in the view, or the folder's total (Drafts, Snoozed).
+    private var folderCount: Int {
+        guard store.mailbox.folder.countStyle == .total else { return store.visibleUnreadCount }
+        if store.mailbox.folder == .role(.snoozed) { return store.visibleMails.count }
+        let info = store.folderList(for: store.mailbox.scope).first { $0.ref == store.mailbox.folder }
+        return info?.total ?? store.visibleMails.count
     }
 
     /// C4.4: "4 selected", Select all in view, Done.
@@ -314,7 +352,7 @@ struct InboxView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(PressableStyle(scale: 0.98))
-                    .accessibilityLabel("Switch account, showing \(store.viewTitle)")
+                    .accessibilityLabel("Switch mailbox, showing \(store.viewTitle)")
                     Spacer(minLength: DS.Space.rowGap)
                     Button {
                         withAnimation(motion(DS.Motion.standard)) { proxy.scrollTo(ScrollAnchor.top, anchor: .top) }
@@ -355,6 +393,11 @@ struct InboxView: View {
             let outcome: SyncEngine.Outcome
             if let sync = store.sync {
                 outcome = await sync.refresh()
+                // A folder read from the server reloads too, with its counts.
+                if !store.mailbox.isLocal {
+                    await store.reloadFeed()
+                    await store.loadFolders(for: store.mailbox.scope)
+                }
             } else {
                 // Preview data: nothing to fetch.
                 try? await Task.sleep(for: .seconds(1.2))
@@ -377,7 +420,7 @@ struct InboxView: View {
     private var activeFilterRow: some View {
         ScrollView(.horizontal) {
             HStack(spacing: DS.Space.chipGap) {
-                ForEach(store.filter.activeChips) { chip in
+                ForEach(store.filter.activeChips(accounts: store.connectedAccounts)) { chip in
                     RemovableChip(title: chip.title) {
                         withAnimation(DS.Motion.quick) { chip.remove(&store.filter) }
                     }
@@ -391,10 +434,10 @@ struct InboxView: View {
 
     // MARK: - List
 
-    /// Priority (up to 4) then everything else; a flat list when filtered.
+    /// Priority (up to 4) then everything else; a flat list when filtered or outside the inbox.
     private var sections: (priority: [Mail], rest: [Mail]) {
         let mails = store.visibleMails
-        guard !store.filter.isActive else { return ([], mails) }
+        guard !store.filter.isActive, store.mailbox.isInbox else { return ([], mails) }
         let priority = Array(mails.filter { $0.priority.isPriority }.prefix(4))
         let priorityIDs = Set(priority.map(\.id))
         return (priority, mails.filter { !priorityIDs.contains($0.id) })
@@ -410,9 +453,11 @@ struct InboxView: View {
     private var messageList: some View {
         let (priority, rest) = sections
         let ordered = (priority + rest).map(\.id)
-        if ordered.isEmpty {
+        if !store.mailbox.isLocal {
+            folderList(rest, context: ordered)
+        } else if ordered.isEmpty {
             emptyState
-        } else if store.filter.isActive {
+        } else if store.filter.isActive || !store.mailbox.isInbox {
             SectionHeader(title: rest.count == 1 ? "1 email" : "\(rest.count) emails")
             rows(rest, context: ordered)
         } else {
@@ -430,10 +475,89 @@ struct InboxView: View {
         }
     }
 
-    private func rows(_ mails: [Mail], context: [String]) -> some View {
+    /// A folder read from the server: its rows, then a footer that loads the next page as it scrolls
+    /// into view. First load shows skeleton rows; failures keep what's shown and offer Try again.
+    @ViewBuilder
+    private func folderList(_ mails: [Mail], context: [String]) -> some View {
+        let folder = store.mailbox.folder
+        let name = store.folderName(folder, in: store.mailbox.scope)
+        if mails.isEmpty {
+            switch store.feedPhase {
+            case .idle, .loading:
+                VStack(spacing: DS.Space.rowGap) {
+                    ForEach(0..<4, id: \.self) { _ in SkeletonMailRow() }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Loading \(name)")
+            case let .failed(message):
+                EmptyStateCard(systemImage: "exclamationmark", title: "Couldn't load \(name)", message: message, actionTitle: "Try again") {
+                    Task { await store.reloadFeed() }
+                }
+            case .loaded:
+                if store.filter.isActive {
+                    emptyState
+                } else {
+                    EmptyStateCard(
+                        systemImage: folder.systemImage,
+                        title: folder.role?.emptyTitle ?? "Nothing in \(name)",
+                        message: folder.role?.emptyMessage ?? "Mail you file under \(name) shows up here."
+                    )
+                }
+            }
+        } else {
+            SectionHeader(title: mails.count == 1 ? "1 email" : "\(mails.count)\(store.feedCursor == nil ? "" : "+") emails")
+            rows(mails, context: context) { mail in
+                // Ask for the next page about a screen ahead of the end, not at it.
+                if mails.count > Self.pageLookahead, mail.id == mails[mails.count - Self.pageLookahead].id {
+                    Task { await store.loadMoreFeed() }
+                }
+            }
+            feedFooter
+        }
+    }
+
+    @ViewBuilder
+    private var feedFooter: some View {
+        switch store.feedPhase {
+        case .loading:
+            // The next rows' shapes, not a spinner (C12).
+            VStack(spacing: DS.Space.rowGap) {
+                SkeletonMailRow()
+                SkeletonMailRow()
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Loading more")
+        case let .failed(message):
+            Button {
+                Task { await store.loadMoreFeed() }
+            } label: {
+                HStack(spacing: DS.Space.rowGap) {
+                    Text(message).foregroundStyle(DS.Color.muted)
+                    Text("Try again").foregroundStyle(DS.Color.link)
+                }
+                .textStyle(DS.TextStyle.label.weight(.bold))
+                .frame(maxWidth: .infinity, minHeight: DS.Size.buttonL)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        case .idle, .loaded:
+            if store.feedCursor != nil {
+                // Scrolling this into view asks for the next page.
+                Color.clear
+                    .frame(height: 1)
+                    .onAppear { Task { await store.loadMoreFeed() } }
+            }
+        }
+    }
+
+    /// Rows from the end at which a folder asks for its next page.
+    private static let pageLookahead = 8
+
+    private func rows(_ mails: [Mail], context: [String], onRowAppear: @escaping (Mail) -> Void = { _ in }) -> some View {
         LazyVStack(spacing: DS.Space.rowGap) {
             ForEach(mails) { mail in
                 MailListRow(mail: mail, context: context, allowsSelection: true, zoomPrefix: "inbox")
+                    .onAppear { onRowAppear(mail) }
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.contentSpace)) } action: { frame in
                         rowFrames.frames[mail.id] = frame
                     }
@@ -496,11 +620,14 @@ struct InboxView: View {
                 withAnimation(DS.Motion.quick) { store.filter.reset() }
                 toasts.show("Filters cleared") { store.filter = previous }
             }
-        } else if store.selectedAccount != .all {
+        } else if let role = store.mailbox.folder.role, role != .inbox {
+            EmptyStateCard(systemImage: role.systemImage, title: role.emptyTitle, message: role.emptyMessage)
+        } else if store.mailbox.scope != .all {
+            let name = store.name(of: store.mailbox.scope)
             EmptyStateCard(
                 systemImage: "tray",
-                title: "No \(store.selectedAccount.name) mail",
-                message: "Everything from \(store.selectedAccount.name) is handled.",
+                title: "No \(name) mail",
+                message: "Everything from \(name) is handled.",
                 actionTitle: "Show all mail"
             ) {
                 withAnimation(DS.Motion.quick) { store.selectAccount(.all) }
@@ -564,21 +691,29 @@ struct RefreshIndicator: View {
                         .scaleEffect(0.6 + 0.4 * progress)
                         .offset(y: max(pull / 2 - Self.height / 2, 0))
                 }
-            case .refreshing:
+            case .refreshing, .done, .offline, .failed:
+                // One capsule for the whole refresh: the spinner blurs into the result icon (which
+                // pulses on success) and the words cross-fade, instead of a second capsule cutting in.
                 capsule {
-                    ProgressView()
-                        .tint(DS.Color.ink)
-                    Text("Checking all accounts")
-                }
-            case .done, .offline, .failed:
-                capsule {
-                    Image(systemName: phase == .done ? "checkmark" : phase == .offline ? "wifi.slash" : "exclamationmark")
-                        .font(.system(size: DS.Icon.label, weight: .bold))
-                        .foregroundStyle(phase == .done ? DS.Color.primary : DS.Color.muted)
-                    Text(phase.message)
+                    ZStack {
+                        if phase == .refreshing {
+                            ProgressView()
+                                .tint(DS.Color.ink)
+                                .transition(.blurReplace)
+                        } else {
+                            Image(systemName: phase == .done ? "checkmark" : phase == .offline ? "wifi.slash" : "exclamationmark")
+                                .font(.system(size: DS.Icon.label, weight: .bold))
+                                .foregroundStyle(phase == .done ? DS.Color.primary : DS.Color.muted)
+                                .successPulse(phase == .done)
+                                .transition(.blurReplace)
+                        }
+                    }
+                    Text(phase == .refreshing ? "Checking all accounts" : phase.message)
+                        .contentTransition(.opacity)
                 }
             }
         }
+        .animation(DS.Motion.iconSwap, value: phase)
         .foregroundStyle(DS.Color.ink)
         .allowsHitTesting(false)
         .accessibilityHidden(true)

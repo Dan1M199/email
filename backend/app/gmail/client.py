@@ -5,6 +5,7 @@ GMAIL_CLIENT=fake) for running the app end to end before the Google Cloud projec
 """
 
 import asyncio
+import random
 import base64
 import itertools
 import time
@@ -32,8 +33,44 @@ class HistoryExpired(Exception):
     """The stored history ID is too old (Gmail keeps about a week); do a full resync."""
 
 
+def _rate_limited(response: httpx.Response) -> bool:
+    """Gmail reports quota throttling as 403 ("rateLimitExceeded", "RATE_LIMIT_EXCEEDED",
+    "Quota exceeded ... per minute per user"), not only 429."""
+    if response.status_code != 403:
+        return False
+    text = response.text.lower().replace("_", "")
+    return "ratelimitexceeded" in text or "quota exceeded" in text
+
+
+class _Pacer:
+    """Spaces one mailbox's requests so a burst of fetches stays under Gmail's per-user quota
+    (15,000 units a minute; a message get costs 5, so about 50 gets a second at most)."""
+
+    def __init__(self, per_second: float):
+        self._gap = 1 / per_second
+        self._next = 0.0
+        self._lock = asyncio.Lock()
+
+    async def wait(self) -> None:
+        async with self._lock:
+            now = time.monotonic()
+            delay = self._next - now
+            self._next = max(now, self._next) + self._gap
+        if delay > 0:
+            await asyncio.sleep(delay)
+
+
+# Shared by every client of a mailbox in this process (API and worker each keep their own).
+_pacers: dict[str, _Pacer] = {}
+REQUESTS_PER_SECOND = 35
+
+
 class GmailError(Exception):
     pass
+
+
+class LabelExists(GmailError):
+    """A label with that name (path) already exists."""
 
 
 class GmailClient(Protocol):
@@ -47,8 +84,14 @@ class GmailClient(Protocol):
     async def modify(self, message_ids: list[str], add: list[str], remove: list[str]) -> None: ...
     async def trash(self, message_id: str) -> None: ...
     async def untrash(self, message_id: str) -> None: ...
+    async def list_ids(
+        self, label_id: str | None, query: str | None, page_token: str | None, limit: int
+    ) -> tuple[list[str], str | None]: ...
     async def list_labels(self) -> list[dict[str, Any]]: ...
+    async def get_label(self, label_id: str) -> dict[str, Any] | None: ...
     async def create_label(self, name: str) -> str: ...
+    async def rename_label(self, label_id: str, name: str) -> None: ...
+    async def delete_label(self, label_id: str) -> None: ...
     async def send(self, raw: bytes, thread_id: str | None) -> str: ...
     async def watch(self, topic: str) -> dict[str, Any]: ...
 
@@ -65,14 +108,16 @@ class AccessToken:
 class GoogleGmailClient:
     """`get_token(force_refresh)` comes from the vault (sync.token_getter) and may raise ReauthRequired."""
 
-    def __init__(self, http: httpx.AsyncClient, get_token: Callable[[bool], Awaitable[str]]):
+    def __init__(self, http: httpx.AsyncClient, get_token: Callable[[bool], Awaitable[str]], mailbox: str = ""):
         self._http = http
         self._get_token = get_token
+        self._pacer = _pacers.setdefault(mailbox, _Pacer(REQUESTS_PER_SECOND))
 
     async def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         refreshed = False
-        for attempt in range(4):
+        for attempt in range(5):
             token = await self._get_token(refreshed)
+            await self._pacer.wait()
             response = await self._http.request(
                 method, f"{API}{path}", headers={"Authorization": f"Bearer {token}"}, timeout=30, **kwargs
             )
@@ -81,8 +126,12 @@ class GoogleGmailClient:
                 continue
             if response.status_code == 401:
                 raise ReauthRequired(response.text)
-            if response.status_code in (429, 500, 502, 503, 504) and attempt < 3:
-                await asyncio.sleep(0.5 * 2**attempt)
+            if response.status_code in (429, 500, 502, 503, 504) and attempt < 4:
+                await asyncio.sleep(0.5 * 2**attempt + random.random() * 0.5)
+                continue
+            if _rate_limited(response) and attempt < 4:
+                # The quota refills over a minute; wait long enough for some of it to come back.
+                await asyncio.sleep(4 * 2**attempt + random.random())
                 continue
             return response
         return response
@@ -110,6 +159,20 @@ class GoogleGmailClient:
                 break
         return ids[:limit]
 
+    async def list_ids(
+        self, label_id: str | None, query: str | None, page_token: str | None, limit: int
+    ) -> tuple[list[str], str | None]:
+        """One page of a folder, newest first: by label, by search query, or both."""
+        params: dict[str, Any] = {"maxResults": min(500, limit)}
+        if label_id:
+            params["labelIds"] = label_id
+        if query:
+            params["q"] = query
+        if page_token:
+            params["pageToken"] = page_token
+        data = await self._json("GET", "/messages", params=params)
+        return [item["id"] for item in data.get("messages", [])], data.get("nextPageToken")
+
     async def get_metadata(self, message_id: str) -> dict[str, Any] | None:
         response = await self._request(
             "GET", f"/messages/{message_id}", params={"format": "full", "fields": METADATA_FIELDS}
@@ -117,7 +180,7 @@ class GoogleGmailClient:
         if response.status_code == 404:
             return None
         if response.status_code >= 400:
-            raise GmailError(f"get {message_id}: {response.status_code}")
+            raise GmailError(f"get {message_id}: {response.status_code} {response.text[:200]}")
         data = response.json()
         # Keep only the headers we use (format=full returns them all).
         payload = data.get("payload", {})
@@ -129,7 +192,7 @@ class GoogleGmailClient:
         if response.status_code == 404:
             return None
         if response.status_code >= 400:
-            raise GmailError(f"get {message_id}: {response.status_code}")
+            raise GmailError(f"get {message_id}: {response.status_code} {response.text[:200]}")
         return response.json()
 
     async def get_full(self, message_id: str) -> dict[str, Any]:
@@ -176,13 +239,38 @@ class GoogleGmailClient:
     async def list_labels(self) -> list[dict[str, Any]]:
         return (await self._json("GET", "/labels")).get("labels", [])
 
+    async def get_label(self, label_id: str) -> dict[str, Any] | None:
+        """The label with its counts (labels.list leaves the counts out)."""
+        response = await self._request("GET", f"/labels/{label_id}")
+        if response.status_code == 404:
+            return None
+        if response.status_code >= 400:
+            raise GmailError(f"label {label_id}: {response.status_code}")
+        return response.json()
+
     async def create_label(self, name: str) -> str:
-        data = await self._json(
+        response = await self._request(
             "POST",
             "/labels",
             json={"name": name, "labelListVisibility": "labelShow", "messageListVisibility": "show"},
         )
-        return data["id"]
+        if response.status_code == 409:
+            raise LabelExists(name)
+        if response.status_code >= 400:
+            raise GmailError(f"create label: {response.status_code} {response.text[:300]}")
+        return response.json()["id"]
+
+    async def rename_label(self, label_id: str, name: str) -> None:
+        response = await self._request("PATCH", f"/labels/{label_id}", json={"name": name})
+        if response.status_code == 409:
+            raise LabelExists(name)
+        if response.status_code >= 400:
+            raise GmailError(f"rename label: {response.status_code} {response.text[:300]}")
+
+    async def delete_label(self, label_id: str) -> None:
+        response = await self._request("DELETE", f"/labels/{label_id}")
+        if response.status_code >= 400 and response.status_code != 404:
+            raise GmailError(f"delete label {label_id}: {response.status_code}")
 
     async def send(self, raw: bytes, thread_id: str | None) -> str:
         body: dict[str, Any] = {"raw": base64.urlsafe_b64encode(raw).decode()}
@@ -217,7 +305,9 @@ class FakeMailbox:
     def __init__(self, email: str):
         self.email = email
         self.messages: dict[str, FakeMessage] = {}
-        self.labels: dict[str, str] = {"INBOX": "INBOX", "UNREAD": "UNREAD", "STARRED": "STARRED", "TRASH": "TRASH"}
+        self.labels: dict[str, str] = {
+            name: name for name in ("INBOX", "UNREAD", "STARRED", "SENT", "DRAFT", "SPAM", "TRASH", "IMPORTANT")
+        }
         self.history: list[dict[str, Any]] = []
         self.history_id = 1000
         self.sent: list[tuple[bytes, str | None]] = []
@@ -243,10 +333,12 @@ class FakeMailbox:
         text: str | None = "Hello",
         attachments: list[str] | None = None,
         list_unsubscribe: str | None = None,
+        labels: set[str] | None = None,
     ) -> str:
+        """Adds a message. `labels` replaces the default INBOX (e.g. {"SENT"} or {"SPAM"})."""
         number = next(self._ids)
         message_id = f"m{number:05d}"
-        labels = {"INBOX"} | ({"UNREAD"} if unread else set())
+        labels = (set(labels) if labels is not None else {"INBOX"}) | ({"UNREAD"} if unread else set())
         headers = {
             "From": sender,
             "To": self.email,
@@ -337,6 +429,19 @@ class FakeGmailClient:
         inbox.sort(key=lambda m: m.internal_ms, reverse=True)
         return [m.id for m in inbox[:limit]]
 
+    async def list_ids(
+        self, label_id: str | None, query: str | None, page_token: str | None, limit: int
+    ) -> tuple[list[str], str | None]:
+        matches = [
+            m for m in self.box.messages.values()
+            if (label_id is None or label_id in m.label_ids) and _fake_query_matches(query, m.label_ids)
+        ]
+        matches.sort(key=lambda m: m.internal_ms, reverse=True)
+        start = int(page_token or 0)
+        page = matches[start:start + limit]
+        more = start + limit < len(matches)
+        return [m.id for m in page], str(start + limit) if more else None
+
     async def get_metadata(self, message_id: str) -> dict[str, Any] | None:
         message = self.box.messages.get(message_id)
         return self.box.resource(message, full=False) if message else None
@@ -376,10 +481,36 @@ class FakeGmailClient:
             for label_id, name in self.box.labels.items()
         ]
 
+    async def get_label(self, label_id: str) -> dict[str, Any] | None:
+        if label_id not in self.box.labels:
+            return None
+        members = [m for m in self.box.messages.values() if label_id in m.label_ids]
+        return {
+            "id": label_id,
+            "name": self.box.labels[label_id],
+            "type": "system" if label_id == self.box.labels[label_id] else "user",
+            "messagesTotal": len(members),
+            "messagesUnread": sum(1 for m in members if "UNREAD" in m.label_ids),
+        }
+
     async def create_label(self, name: str) -> str:
-        label_id = f"Label_{len(self.box.labels)}"
+        if name in self.box.labels.values():
+            raise LabelExists(name)
+        label_id = f"Label_{next(self.box._ids)}"
         self.box.labels[label_id] = name
         return label_id
+
+    async def rename_label(self, label_id: str, name: str) -> None:
+        if label_id not in self.box.labels:
+            raise GmailError("not found")
+        if any(other == name and key != label_id for key, other in self.box.labels.items()):
+            raise LabelExists(name)
+        self.box.labels[label_id] = name
+
+    async def delete_label(self, label_id: str) -> None:
+        self.box.labels.pop(label_id, None)
+        for message in self.box.messages.values():
+            message.label_ids.discard(label_id)
 
     async def send(self, raw: bytes, thread_id: str | None) -> str:
         self.box.sent.append((raw, thread_id))
@@ -388,6 +519,19 @@ class FakeGmailClient:
     async def watch(self, topic: str) -> dict[str, Any]:
         expiration = int((time.time() + 7 * 86400) * 1000)
         return {"historyId": str(self.box.history_id), "expiration": str(expiration)}
+
+
+def _fake_query_matches(query: str | None, label_ids: set[str]) -> bool:
+    """The `in:` / `-in:` terms of a Gmail search, enough for the folder queries the app uses."""
+    names = {"inbox": "INBOX", "spam": "SPAM", "trash": "TRASH", "draft": "DRAFT", "sent": "SENT", "chats": "CHAT"}
+    for term in (query or "").split():
+        negate = term.startswith("-")
+        key, _, value = term.lstrip("-").partition(":")
+        if key != "in" or value not in names:
+            continue
+        if (names[value] in label_ids) == negate:
+            return False
+    return True
 
 
 def now_utc() -> datetime:

@@ -9,13 +9,14 @@ struct SelectionBar: View {
     @Environment(UndoCenter.self) private var undo
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// Selecting only happens in the Inbox tab, so the folder is the switcher's.
     private var actions: MailActions {
-        MailActions(store: store, undo: undo, router: router, reduceMotion: reduceMotion)
+        MailActions(store: store, undo: undo, router: router, reduceMotion: reduceMotion, folder: store.mailbox.folder)
     }
 
     /// Selected IDs in list order, skipping anything removed meanwhile.
     private var ids: [String] {
-        store.mails.map(\.id).filter(router.selectedIDs.contains)
+        store.visibleMails.map(\.id).filter(router.selectedIDs.contains)
     }
 
     var body: some View {
@@ -24,21 +25,31 @@ struct SelectionBar: View {
         let anyUnread = selected.contains(where: \.isUnread)
         let allPinned = !selected.isEmpty && selected.allSatisfy(\.isPinned)
 
+        let folder = store.mailbox.folder
+        let archive = selected.first.flatMap(folder.archiveAction(for:))
+        let delete = selected.first.flatMap(folder.deleteAction(for:))
+
         HStack(spacing: 0) {
-            item("Archive", systemImage: "archivebox") { actions.archive(ids) }
-            item("Delete", systemImage: "trash") { actions.delete(ids) }
+            if let archive {
+                item(archive.title, systemImage: archive.systemImage) { actions.archive(ids) }
+            }
+            if let delete {
+                item(delete.title, systemImage: delete.systemImage) { actions.delete(ids) }
+            }
             item(anyUnread ? "Read" : "Unread", systemImage: anyUnread ? "envelope.open" : "envelope.badge") {
                 actions.setUnread(ids, !anyUnread)
             }
-            item("Move", systemImage: "folder") { router.moveRequest = ids }
+            item("Move", systemImage: "folder") { actions.requestMove(ids) }
             Menu {
                 Button(allPinned ? "Unpin" : "Pin", systemImage: allPinned ? "pin.slash" : "pin") {
                     actions.setPinned(ids, !allPinned)
                 }
-                SnoozeMenu { date in
-                    actions.snooze(ids, until: date)
-                } pick: {
-                    router.snoozeRequest = ids
+                if folder.allowsSnooze {
+                    SnoozeMenu { date in
+                        actions.snooze(ids, until: date)
+                    } pick: {
+                        router.snoozeRequest = ids
+                    }
                 }
             } label: {
                 itemLabel("More", systemImage: "ellipsis")
@@ -95,6 +106,9 @@ struct MoveSheet: View {
     }
 
     @State private var phase = Phase.loading
+    @State private var newLabel = ""
+    @State private var showsNewLabel = false
+    @State private var accountID: String?
 
     var body: some View {
         let ids = router.moveRequest
@@ -104,23 +118,33 @@ struct MoveSheet: View {
         }
         .padding(EdgeInsets(top: DS.Space.inner, leading: DS.Space.screenH, bottom: DS.Space.screenH, trailing: DS.Space.screenH))
         .task(id: ids) { await load(ids) }
+        .alert("New label", isPresented: $showsNewLabel) {
+            TextField("Name", text: $newLabel)
+            Button("Cancel", role: .cancel) { newLabel = "" }
+            Button("Create and move") { Task { await createAndMove(ids) } }
+        } message: {
+            Text("Makes the label in this account, then moves the mail into it.")
+        }
     }
 
     @ViewBuilder
     private func content(_ ids: [String]) -> some View {
         switch phase {
         case .loading:
-            ProgressView()
-                .tint(DS.Color.muted)
-                .frame(maxWidth: .infinity, minHeight: DS.Size.buttonL)
-                .accessibilityLabel("Loading labels")
+            VStack(alignment: .leading, spacing: DS.Space.rowGap) {
+                ForEach(0..<4, id: \.self) { row in
+                    Capsule()
+                        .fill(DS.Color.sunken)
+                        .frame(width: row.isMultiple(of: 2) ? 160 : 112, height: 14)
+                        .frame(minHeight: DS.Size.minHit)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .shimmer()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Loading labels")
         case let .failed(message):
             Text(message)
-                .textStyle(.label)
-                .foregroundStyle(DS.Color.muted)
-                .padding(.horizontal, 6)
-        case let .loaded(labels) where labels.isEmpty:
-            Text("This account has no labels yet. Make one in Gmail to move mail into it.")
                 .textStyle(.label)
                 .foregroundStyle(DS.Color.muted)
                 .padding(.horizontal, 6)
@@ -129,15 +153,21 @@ struct MoveSheet: View {
                 VStack(spacing: 0) {
                     ForEach(labels) { label in
                         SettingsRow(title: LocalizedStringKey(label.name), showsChevron: false) {
-                            router.moveRequest = []
-                            MailActions(store: store, undo: undo, router: router, reduceMotion: reduceMotion)
-                                .move(ids, to: label)
+                            move(ids, to: label)
                         } leading: {
-                            Image(systemName: "folder")
+                            Image(systemName: label.systemImage)
                                 .font(.system(size: DS.Icon.button, weight: .semibold))
                                 .foregroundStyle(DS.Color.muted)
                                 .frame(width: DS.Size.avatarSettings, height: DS.Size.avatarSettings)
                         }
+                    }
+                    SettingsRow(title: "New label", titleColor: DS.Color.link, showsChevron: false) {
+                        showsNewLabel = true
+                    } leading: {
+                        Image(systemName: "plus")
+                            .font(.system(size: DS.Icon.button, weight: .semibold))
+                            .foregroundStyle(DS.Color.link)
+                            .frame(width: DS.Size.avatarSettings, height: DS.Size.avatarSettings)
                     }
                 }
                 .padding(6)
@@ -148,22 +178,43 @@ struct MoveSheet: View {
         }
     }
 
+    private func move(_ ids: [String], to label: MailLabel) {
+        let source = router.moveSource
+        router.moveRequest = []
+        MailActions(store: store, undo: undo, router: router, reduceMotion: reduceMotion, folder: source)
+            .move(ids, to: label)
+    }
+
+    /// Destinations come from the account's folder list: Inbox, Archive, Junk, Trash, then its labels.
     private func load(_ ids: [String]) async {
-        guard let sync = store.sync else {
-            phase = .loaded(MailFolder.preview)
-            return
-        }
         let accountIDs = Set(ids.compactMap { store.mail(id: $0)?.accountID })
-        // TODO(spec): M4 — moving mail from several accounts at once needs a per-account picker.
+        // TODO(spec): moving mail from several accounts at once needs a per-account picker.
         guard accountIDs.count == 1, let accountID = accountIDs.first else {
             phase = .failed("Pick emails from one account to move them together.")
             return
         }
-        do {
-            phase = .loaded(try await sync.labels(accountID: accountID))
-        } catch {
-            phase = .failed(error.localizedDescription)
+        self.accountID = accountID
+        if store.folders[accountID] == nil {
+            phase = .loading
+            await store.loadFolders(for: .account(accountID))
         }
+        guard let folders = store.folders[accountID] else {
+            phase = .failed(store.folderErrors[accountID] ?? "Couldn't load folders")
+            return
+        }
+        phase = .loaded(router.moveSource.moveDestinations(labels: folders))
+    }
+
+    private func createAndMove(_ ids: [String]) async {
+        let name = newLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+        newLabel = ""
+        guard !name.isEmpty, let accountID else { return }
+        if let error = await store.createLabel(name, in: accountID) {
+            undo.showError(error)
+            return
+        }
+        guard let created = store.folders[accountID]?.first(where: { $0.path == name }), let id = created.ref.labelID else { return }
+        move(ids, to: MailLabel(id: id, name: name))
     }
 }
 

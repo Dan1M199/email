@@ -73,7 +73,8 @@ struct BottomBar: View {
         HStack(spacing: 0) {
             ForEach(AppTab.allCases) { tab in
                 let isActive = tab == selection
-                Button {
+                // Tabs switch on touch-down; the whole slot is the target, not just the circle.
+                PressDownButton {
                     selection = tab
                 } label: {
                     Image(systemName: tab.systemImage)
@@ -81,9 +82,9 @@ struct BottomBar: View {
                         .foregroundStyle(isActive ? DS.Color.softInk : DS.Color.muted)
                         .frame(width: DS.Size.tabItem, height: DS.Size.tabItem)
                         .background(isActive ? DS.Color.soft : .clear, in: Circle())
-                        .contentShape(Circle())
+                        .frame(maxWidth: .infinity, minHeight: DS.Size.barItem)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(PressableStyle())
                 .frame(maxWidth: .infinity)
                 .accessibilityLabel(tab.title)
                 .accessibilityAddTraits(isActive ? .isSelected : [])
@@ -153,28 +154,47 @@ struct BottomFade: View {
 /// Dismiss by tapping the scrim or dragging the card down.
 private struct FloatingSheetModifier<SheetContent: View>: ViewModifier {
     @Binding var isPresented: Bool
+    let usageKey: String
     @ViewBuilder var sheetContent: () -> SheetContent
 
     @State private var dragOffset: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// Full spring the first couple of times, then quicker (C11 frequency of use).
+    private var animation: Animation {
+        reduceMotion ? DS.Motion.quick : DS.Motion.byUse(usageKey, full: DS.Motion.standard)
+    }
+
     func body(content: Content) -> some View {
         content
+            // Stage the focus (C11): what's behind steps back, instantly.
+            .scaleEffect(isPresented && !reduceMotion ? DS.Focus.scale : 1)
+            .blur(radius: isPresented && !reduceMotion ? DS.Focus.blur : 0)
+            .allowsHitTesting(!isPresented)
+            .animation(reduceMotion ? DS.Motion.reduced : DS.Motion.dim, value: isPresented)
+            // The scaled screen's edges show `bg`, never the window behind.
+            .background { DS.Color.bg.ignoresSafeArea() }
             .overlay {
                 ZStack(alignment: .bottom) {
                     if isPresented {
                         DS.Color.scrim
                             .ignoresSafeArea()
                             .onTapGesture { dismiss() }
-                            .transition(.opacity)
+                            .transition(.opacity.animation(reduceMotion ? DS.Motion.reduced : DS.Motion.dim))
+                            .zIndex(0)
                             .accessibilityAddTraits(.isButton)
                             .accessibilityLabel("Dismiss")
 
+                        // Always above the scrim, even while the two transition on different curves.
                         card
                             .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+                            .zIndex(1)
                     }
                 }
-                .animation(reduceMotion ? DS.Motion.quick : DS.Motion.standard, value: isPresented)
+                .animation(animation, value: isPresented)
+            }
+            .onChange(of: isPresented) { _, shown in
+                if !shown { DS.Motion.recordUse(usageKey) }
             }
     }
 
@@ -194,7 +214,8 @@ private struct FloatingSheetModifier<SheetContent: View>: ViewModifier {
         .offset(y: dragOffset)
         .gesture(
             DragGesture()
-                .onChanged { dragOffset = max(0, $0.translation.height) }
+                // Down follows the finger; up rubber-bands and springs back.
+                .onChanged { dragOffset = $0.translation.height >= 0 ? $0.translation.height : DS.Motion.rubberBand($0.translation.height) }
                 .onEnded { value in
                     if value.translation.height > 120 || value.predictedEndTranslation.height > 300 {
                         dismiss()
@@ -215,8 +236,9 @@ private struct FloatingSheetModifier<SheetContent: View>: ViewModifier {
 
 extension View {
     /// Presents `content` in a DS FloatingSheet. Apply near the root so the scrim covers the screen.
-    func floatingSheet<Content: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) -> some View {
-        modifier(FloatingSheetModifier(isPresented: isPresented, sheetContent: content))
+    /// `usageKey` counts opens, so a sheet used often animates less (C11).
+    func floatingSheet<Content: View>(isPresented: Binding<Bool>, usageKey: String = "sheet", @ViewBuilder content: @escaping () -> Content) -> some View {
+        modifier(FloatingSheetModifier(isPresented: isPresented, usageKey: usageKey, sheetContent: content))
     }
 }
 
@@ -241,11 +263,21 @@ struct SheetHeader<Trailing: View>: View {
 /// `ink` capsule with `bg` text: "Archived · Undo".
 struct Toast: View {
     let message: LocalizedStringKey
+    var kind = UndoCenter.Item.Kind.success
     var actionTitle: LocalizedStringKey? = "Undo"
     var action: () -> Void = {}
 
+    /// Flips on appear so the icon pulses once (C11 success pulse).
+    @State private var appeared = false
+
     var body: some View {
         HStack(spacing: 6) {
+            Image(systemName: kind == .success ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                .font(.system(size: DS.Icon.label, weight: .bold))
+                .foregroundStyle(kind == .success ? DS.Color.soft : DS.Color.bg)
+                .successPulse(appeared)
+                .onAppear { appeared = true }
+                .accessibilityHidden(true)
             Text(message)
                 .font(DS.Font.bitter(15, .bold, relativeTo: .callout))
                 .foregroundStyle(DS.Color.bg)
@@ -258,8 +290,14 @@ struct Toast: View {
                     Text(actionTitle)
                         .font(DS.Font.bitter(15, .extraBold, relativeTo: .callout))
                         .foregroundStyle(DS.Color.soft)
+                        // Fitts: the word is small, the target isn't.
+                        .padding(.horizontal, DS.Space.rowGap)
+                        .frame(minHeight: DS.Size.minHit)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableStyle())
+                .padding(.vertical, -DS.Space.inner)
+                .padding(.trailing, -DS.Space.rowGap)
             }
         }
         .padding(.vertical, DS.Space.inner)

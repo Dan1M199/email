@@ -199,10 +199,11 @@ struct UnreadByAccountWidget: View {
                 .padding(.top, 6)
             Spacer(minLength: DS.Space.rowGap)
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(AccountKind.mailAccounts) { account in
-                    let count = store.unreadCount(for: account)
+                // TODO(spec): with more than three accounts the square widget lists the first three.
+                ForEach(store.connectedAccounts.prefix(isWide ? 4 : 3)) { account in
+                    let count = store.unreadCount(for: .account(account.id))
                     Button {
-                        withAnimation(DS.Motion.quick) { store.selectAccount(account) }
+                        withAnimation(DS.Motion.quick) { store.selectAccount(.account(account.id)) }
                     } label: {
                         HStack(spacing: 6) {
                             Text(account.name)
