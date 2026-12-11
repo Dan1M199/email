@@ -7,11 +7,13 @@ from pydantic import BaseModel
 
 from .config import get_settings
 from .gmail.client import FakeGmailClient
+from .icloud.imap import FakeImapServer
+from .outlook.graph import FakeGraphClient
 from .routes import accounts, auth, messages
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
-app = FastAPI(title="Mail backend", version="0.3.0")
+app = FastAPI(title="Paper Mail backend", version="0.4.0")
 app.include_router(auth.router)
 app.include_router(accounts.router)
 app.include_router(messages.router)
@@ -30,13 +32,25 @@ class FakeDelivery(BaseModel):
     html: str | None = None
 
 
-@app.post("/dev/fake-gmail/deliver", include_in_schema=False)
-async def fake_deliver(body: FakeDelivery) -> dict[str, str]:
-    """Drops a message into a fake Gmail mailbox (APP_ENV=dev, GMAIL_CLIENT=fake only)."""
+@app.post("/dev/fake/{provider}/deliver", include_in_schema=False)
+async def fake_deliver(provider: str, body: FakeDelivery) -> dict[str, str]:
+    """Drops a message into a fake mailbox (APP_ENV=dev and that provider's client set to "fake")."""
     settings = get_settings()
-    if not (settings.is_dev and settings.gmail_client == "fake"):
+    if provider not in ("gmail", "outlook", "icloud") or not settings.is_dev or not settings.fake(provider):
         raise HTTPException(status.HTTP_404_NOT_FOUND)
-    message_id = FakeGmailClient.mailbox(body.to).deliver(
-        body.sender, body.subject, body.text[:120], html=body.html, text=body.text
-    )
+    if provider == "gmail":
+        message_id = FakeGmailClient.mailbox(body.to).deliver(
+            body.sender, body.subject, body.text[:120], html=body.html, text=body.text
+        )
+    elif provider == "outlook":
+        message_id = FakeGraphClient.mailbox(body.to).deliver(
+            body.sender, body.subject, body.text[:120], html=body.html, text=body.text, age_minutes=0
+        )
+    else:
+        message_id = str(FakeImapServer.get(body.to).deliver(body.sender, body.subject, body.text, html=body.html))
     return {"id": message_id}
+
+
+@app.post("/dev/fake-gmail/deliver", include_in_schema=False)
+async def fake_gmail_deliver(body: FakeDelivery) -> dict[str, str]:
+    return await fake_deliver("gmail", body)

@@ -61,7 +61,11 @@ class Account(Base):
     history_id: Mapped[int | None] = mapped_column(BigInteger)
     watch_expires_at: Mapped[datetime | None]
     last_sync_at: Mapped[datetime | None]
-    snooze_label_id: Mapped[str | None] = mapped_column(String(128))
+    # Gmail: our snooze label. Outlook and iCloud: our snooze folder.
+    snooze_label_id: Mapped[str | None] = mapped_column(Text)
+    # Outlook and iCloud: where the next sync starts (Graph delta link; IMAP UIDVALIDITY and UIDNEXT)
+    # and what the provider calls its system folders. Null until the first sync finishes.
+    sync_state: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
     user: Mapped[User] = relationship(back_populates="accounts")
@@ -103,7 +107,9 @@ class Message(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"))
-    provider_id: Mapped[str] = mapped_column(String(128))
+    # Gmail and Outlook: the provider's message ID (Outlook's immutable ID). iCloud: "mailbox:uidvalidity:uid",
+    # which changes when the mail moves; we follow it on our own moves.
+    provider_id: Mapped[str] = mapped_column(Text)
     thread_id: Mapped[str] = mapped_column(String(128), default="")
     rfc_message_id: Mapped[str | None] = mapped_column(Text)
     references: Mapped[str | None] = mapped_column(Text)

@@ -8,8 +8,8 @@ import httpx
 from fastapi import APIRouter, HTTPException, Query, Response, status
 from sqlalchemy import select
 
-from ..gmail import oauth, sync
-from ..gmail.client import GmailError
+from .. import providers
+from ..common import FOLDER_ROLE_ORDER, PROVIDER_NAMES, FolderNotFound, ProviderError, ReauthRequired
 from ..models import Account, Message
 from ..schemas import AccountOut, ActionIn, ActionOut, BodyOut, FolderPageOut, MessageOut, SendIn, SendOut, SyncOut
 from ..security import AppSettings, CurrentUser, DBSession
@@ -30,12 +30,12 @@ async def changes(
     accounts = list(
         (await session.execute(select(Account).where(Account.user_id == user.id).order_by(Account.created_at))).scalars()
     )
-    providers = {account.id: account.provider for account in accounts}
+    provider_of = {account.id: account.provider for account in accounts}
     rows = list(
         (
             await session.execute(
                 select(Message)
-                .where(Message.account_id.in_(providers.keys()), Message.change_seq > since)
+                .where(Message.account_id.in_(provider_of.keys()), Message.change_seq > since)
                 .order_by(Message.change_seq)
                 .limit(limit + 1)
             )
@@ -43,7 +43,7 @@ async def changes(
     )
     has_more = len(rows) > limit
     rows = rows[:limit]
-    visible = [MessageOut.of(message, providers[message.account_id]) for message in rows if message.is_visible]
+    visible = [MessageOut.of(message, provider_of[message.account_id]) for message in rows if message.is_visible]
     # A fresh install has nothing to remove.
     removed = [] if since == 0 else [message.id for message in rows if not message.is_visible]
     return SyncOut(
@@ -63,7 +63,7 @@ async def refresh(user: CurrentUser, session: DBSession, settings: AppSettings) 
             await session.execute(select(Account.id).where(Account.user_id == user.id, Account.status == "ok"))
         ).scalars()
     )
-    jobs = [asyncio.create_task(sync.sync_account(account_id, settings)) for account_id in account_ids]
+    jobs = [asyncio.create_task(providers.sync_account(account_id, settings)) for account_id in account_ids]
     if jobs:
         done, _ = await asyncio.wait(jobs, timeout=REFRESH_TIMEOUT)
         for job in done:
@@ -89,10 +89,10 @@ async def _message(session: DBSession, user: CurrentUser, message_id: uuid.UUID)
 async def body(message_id: uuid.UUID, user: CurrentUser, session: DBSession, settings: AppSettings) -> BodyOut:
     message, account = await _message(session, user, message_id)
     try:
-        result = await sync.message_body(session, message, account, settings)
-    except oauth.ReauthRequired as error:
+        result = await providers.message_body(session, message, account, settings)
+    except ReauthRequired as error:
         raise HTTPException(status.HTTP_409_CONFLICT, "needs_reauth") from error
-    except (GmailError, httpx.HTTPError) as error:
+    except (ProviderError, httpx.HTTPError) as error:
         log.warning("body download failed: %s", error)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "The email didn't download") from error
     return BodyOut(html=result.html, text=result.text)
@@ -105,20 +105,21 @@ async def action(body: ActionIn, user: CurrentUser, session: DBSession, settings
     if body.op in ("move", "unmove") and not body.label_id:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Move needs `label_id`")
     try:
-        updated = await sync.apply_action(
+        updated = await providers.apply_action(
             session, user.id, body.op, body.ids, settings, body.until, body.label_id, body.from_label_id
         )
-    except oauth.ReauthRequired as error:
+    except ReauthRequired as error:
         raise HTTPException(status.HTTP_409_CONFLICT, "needs_reauth") from error
-    except (GmailError, httpx.HTTPError) as error:
+    except (ProviderError, httpx.HTTPError) as error:
         log.warning("action %s failed: %s", body.op, error)
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Gmail didn't accept the change") from error
+        service = error.service if isinstance(error, ProviderError) else "Your mail provider"
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"{service} didn't accept the change") from error
     rows = await session.execute(select(Account.id, Account.provider).where(Account.user_id == user.id))
-    providers = dict(rows.all())
-    return ActionOut(messages=[MessageOut.of(message, providers[message.account_id]) for message in updated])
+    provider_of = dict(rows.all())
+    return ActionOut(messages=[MessageOut.of(message, provider_of[message.account_id]) for message in updated])
 
 
-ROLES = {role for role, _ in sync.FOLDER_ROLES}
+ROLES = set(FOLDER_ROLE_ORDER)
 
 
 def _decode_cursor(cursor: str | None) -> dict[str, str] | None:
@@ -163,18 +164,19 @@ async def folder_messages(
     per_account = max(limit // max(len(pending), 1), 10)
 
     async def one(key: str, token: str) -> tuple[str, list[Message], str | None]:
-        rows, next_token = await sync.folder_page(accounts[key], folder, token or None, per_account, settings)
+        rows, next_token = await providers.folder_page(accounts[key], folder, token or None, per_account, settings)
         return key, rows, next_token
 
     try:
         results = await asyncio.gather(*(one(key, token) for key, token in pending.items()))
-    except oauth.ReauthRequired as error:
+    except ReauthRequired as error:
         raise HTTPException(status.HTTP_409_CONFLICT, "needs_reauth") from error
-    except sync.FolderNotFound as error:
+    except FolderNotFound as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such folder") from error
-    except (GmailError, httpx.HTTPError) as error:
+    except (ProviderError, httpx.HTTPError) as error:
         log.warning("folder %s failed: %s", folder, error)
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Gmail didn't send the folder") from error
+        service = error.service if isinstance(error, ProviderError) else "Your mail provider"
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"{service} didn't send the folder") from error
 
     messages = [MessageOut.of(row, accounts[key].provider) for key, rows, _ in results for row in rows]
     messages.sort(key=lambda message: message.received_at, reverse=True)
@@ -189,10 +191,10 @@ async def send(body: SendIn, user: CurrentUser, session: DBSession, settings: Ap
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such account")
     reply_to = (await _message(session, user, body.reply_to_id))[0] if body.reply_to_id else None
     try:
-        sent_id = await sync.send(account, body.to, body.cc, body.subject, body.body, reply_to, settings)
-    except oauth.ReauthRequired as error:
+        sent_id = await providers.send(account, body.to, body.cc, body.subject, body.body, reply_to, settings)
+    except ReauthRequired as error:
         raise HTTPException(status.HTTP_409_CONFLICT, "needs_reauth") from error
-    except (GmailError, httpx.HTTPError) as error:
+    except (ProviderError, httpx.HTTPError) as error:
         log.warning("send failed: %s", error)
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Gmail didn't send it") from error
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"{PROVIDER_NAMES[account.provider]} didn't send it") from error
     return SendOut(id=sent_id)

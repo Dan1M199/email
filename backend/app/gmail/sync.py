@@ -4,24 +4,20 @@ Network calls happen before rows are touched, so the change-number lock (models.
 only held for short database writes.
 """
 
-import asyncio
 import logging
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime, timedelta, timezone
-from email.message import EmailMessage
-from email.utils import formataddr, make_msgid
-from functools import lru_cache
 from typing import Any, Literal
 
-import httpx
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import crypto
+from ..common import ARCHIVE, FolderNotFound, build_mime, gather, http_client, token_getter, with_account_lock
 from ..config import Settings
-from ..db import engine, sessionmaker
-from ..models import Account, Message, ProviderToken
+from ..db import sessionmaker
+from ..models import Account, Message
 from . import oauth
 from .client import FakeGmailClient, GmailClient, GoogleGmailClient, HistoryExpired
 from .parse import Body, extract_body, row_fields
@@ -29,45 +25,10 @@ from .parse import Body, extract_body, row_fields
 log = logging.getLogger(__name__)
 
 Op = Literal["archive", "unarchive", "trash", "untrash", "read", "unread", "pin", "unpin", "snooze", "unsnooze", "move", "unmove"]
-FETCH_CONCURRENCY = 8
 WRITE_CHUNK = 100
 
 
-@lru_cache
-def http_client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(timeout=30)
-
-
-# MARK: - Tokens and clients
-
-
-def token_getter(account_id: uuid.UUID, settings: Settings) -> Callable[[bool], Awaitable[str]]:
-    """Access tokens come from the vault and are refreshed there; a revoked grant marks the account."""
-
-    async def get(force_refresh: bool) -> str:
-        async with sessionmaker()() as session:
-            token = await session.get(ProviderToken, account_id)
-            if token is None:
-                raise oauth.ReauthRequired("no token")
-            now = datetime.now(timezone.utc)
-            if not force_refresh and token.access_token and token.access_expires_at and token.access_expires_at > now:
-                return crypto.decrypt(token.access_token) or ""
-            try:
-                fresh = await oauth.refresh(http_client(), settings, crypto.decrypt(token.refresh_token) or "")
-            except oauth.ReauthRequired:
-                account = await session.get(Account, account_id)
-                if account:
-                    account.status = "needs_reauth"
-                await session.commit()
-                raise
-            token.access_token = crypto.encrypt(fresh.access_token)
-            token.access_expires_at = fresh.expires_at
-            if fresh.refresh_token:
-                token.refresh_token = crypto.encrypt(fresh.refresh_token) or b""
-            await session.commit()
-            return fresh.access_token
-
-    return get
+# MARK: - Clients
 
 
 def client_for(account: Account, settings: Settings) -> GmailClient:
@@ -75,32 +36,8 @@ def client_for(account: Account, settings: Settings) -> GmailClient:
         if not settings.is_dev:
             raise RuntimeError("GMAIL_CLIENT=fake is only allowed with APP_ENV=dev")
         return FakeGmailClient(account.email)
-    return GoogleGmailClient(http_client(), token_getter(account.id, settings), mailbox=str(account.id))
-
-
-# MARK: - Locking
-
-
-def _lock_key(account_id: uuid.UUID) -> int:
-    return account_id.int & 0x7FFF_FFFF_FFFF_FFFF
-
-
-async def with_account_lock(account_id: uuid.UUID, work: Callable[[], Awaitable[Any]], wait: bool) -> bool:
-    """Runs `work` while holding this account's sync lock (shared by the API and the worker).
-    Returns False without running when `wait` is False and someone else is syncing."""
-    async with engine().connect() as connection:
-        key = _lock_key(account_id)
-        if wait:
-            await connection.execute(select(func.pg_advisory_lock(key)))
-        elif not (await connection.execute(select(func.pg_try_advisory_lock(key)))).scalar_one():
-            return False
-        await connection.commit()
-        try:
-            await work()
-        finally:
-            await connection.execute(select(func.pg_advisory_unlock(key)))
-            await connection.commit()
-    return True
+    refresh = lambda refresh_token: oauth.refresh(http_client(), settings, refresh_token)  # noqa: E731
+    return GoogleGmailClient(http_client(), token_getter(account.id, refresh), mailbox=str(account.id))
 
 
 # MARK: - Upserts
@@ -134,13 +71,7 @@ def _apply_labels(message: Message, label_ids: list[str], account: Account) -> N
 
 
 async def _gather(items: Iterable[str], fetch: Callable[[str], Awaitable[Any]]) -> dict[str, Any]:
-    semaphore = asyncio.Semaphore(FETCH_CONCURRENCY)
-
-    async def one(item: str) -> tuple[str, Any]:
-        async with semaphore:
-            return item, await fetch(item)
-
-    return dict(await asyncio.gather(*(one(item) for item in items)))
+    return await gather(items, fetch)
 
 
 async def _known(session: AsyncSession, account: Account, provider_ids: Iterable[str]) -> dict[str, Message]:
@@ -415,13 +346,6 @@ ROLE_NAMES = {
     "drafts": "Drafts", "archive": "Archive", "junk": "Junk", "trash": "Trash",
 }
 ARCHIVE_QUERY = "-in:inbox -in:spam -in:trash -in:draft -in:sent -in:chats"
-# Destinations the app can move mail to without knowing Gmail's label IDs.
-ARCHIVE = "ARCHIVE"
-
-
-class FolderNotFound(Exception):
-    pass
-
 
 def _is_hidden_label(label: dict[str, Any], settings: Settings) -> bool:
     return label.get("type") != "user" or label.get("name") == settings.gmail_snooze_label
@@ -579,28 +503,6 @@ async def message_body(session: AsyncSession, message: Message, account: Account
 # MARK: - Send
 
 
-def build_mime(
-    account: Account,
-    to: list[str],
-    cc: list[str],
-    subject: str,
-    text: str,
-    reply_to: Message | None,
-) -> EmailMessage:
-    mime = EmailMessage()
-    mime["From"] = formataddr(("", account.email))
-    mime["To"] = ", ".join(to)
-    if cc:
-        mime["Cc"] = ", ".join(cc)
-    mime["Subject"] = subject
-    mime["Message-ID"] = make_msgid(domain=account.email.split("@")[-1])
-    if reply_to is not None and reply_to.rfc_message_id:
-        mime["In-Reply-To"] = reply_to.rfc_message_id
-        mime["References"] = " ".join(filter(None, [reply_to.references, reply_to.rfc_message_id]))
-    mime.set_content(text)
-    return mime
-
-
 async def send(
     account: Account,
     to: list[str],
@@ -625,7 +527,12 @@ async def wake_snoozed(settings: Settings) -> int:
         rows = await session.execute(
             select(Message, Account)
             .join(Account, Message.account_id == Account.id)
-            .where(Message.snoozed_until.is_not(None), Message.snoozed_until <= now, Message.gone.is_(False))
+            .where(
+                Account.provider == "gmail",
+                Message.snoozed_until.is_not(None),
+                Message.snoozed_until <= now,
+                Message.gone.is_(False),
+            )
         )
         due: dict[uuid.UUID, tuple[Account, list[Message]]] = {}
         for message, account in rows.all():

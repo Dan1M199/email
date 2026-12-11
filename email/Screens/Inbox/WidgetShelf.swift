@@ -1,11 +1,10 @@
 import SwiftUI
 
-/// Inbox widget shelf (C3). Page 1: Needs you (wide). Page 2: Unread by account + Bills due,
-/// or one wide Unread by account (Settings → Widgets).
+/// Inbox widget shelf (C3): 1 to 3 pages from Settings → Widgets, each one wide widget or two squares.
+/// Every page matches the tallest so the shelf doesn't jump while paging.
 struct WidgetShelf: View {
-    @AppStorage(Prefs.shelfSecondPage) private var secondPage = ShelfSecondPage.twoSquares
+    @AppStorage(Prefs.shelfLayout) private var layout = ShelfLayout.standard
     @State private var page: Int? = 0
-    /// Page 2 matches page 1's height so the shelf doesn't jump while paging.
     @State private var pageHeight = WidgetCard<EmptyView>.height
 
     var body: some View {
@@ -13,23 +12,14 @@ struct WidgetShelf: View {
             ScrollView(.horizontal) {
                 // Page gap equals the side margin so the next page never peeks in.
                 HStack(alignment: .top, spacing: DS.Space.screenH) {
-                    NeedsYouWidget()
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = max($0, WidgetCard<EmptyView>.height) }
-                        .containerRelativeFrame(.horizontal)
-                        .id(0)
-                    Group {
-                        switch secondPage {
-                        case .twoSquares:
-                            HStack(spacing: DS.Space.inner) {
-                                UnreadByAccountWidget(isWide: false, height: pageHeight)
-                                BillsDueWidget(height: pageHeight)
+                    ForEach(Array(layout.pages.enumerated()), id: \.offset) { index, page in
+                        ShelfPageView(page: page, height: pageHeight)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                                pageHeight = max(pageHeight, $0)
                             }
-                        case .oneWide:
-                            UnreadByAccountWidget(isWide: true, height: pageHeight)
-                        }
+                            .containerRelativeFrame(.horizontal)
+                            .id(index)
                     }
-                    .containerRelativeFrame(.horizontal)
-                    .id(1)
                 }
                 .scrollTargetLayout()
             }
@@ -39,7 +29,32 @@ struct WidgetShelf: View {
             .contentMargins(.horizontal, DS.Space.screenH, for: .scrollContent)
             .padding(.horizontal, -DS.Space.screenH)
 
-            PageDots(count: 2, current: page ?? 0)
+            if layout.pages.count > 1 {
+                PageDots(count: layout.pages.count, current: min(page ?? 0, layout.pages.count - 1))
+            }
+        }
+        .onChange(of: layout) {
+            // Re-measure from scratch: a removed tall widget shouldn't leave the shelf tall.
+            pageHeight = WidgetCard<EmptyView>.height
+            if (page ?? 0) >= layout.pages.count { page = 0 }
+        }
+    }
+}
+
+/// One page: a wide widget, or two squares (first `primary`, second `card`).
+struct ShelfPageView: View {
+    let page: ShelfPage
+    var height: CGFloat = WidgetCard<EmptyView>.height
+
+    var body: some View {
+        switch page {
+        case let .wide(widget):
+            ShelfWidgetView(widget: widget, slot: .wide, height: height)
+        case let .squares(first, second):
+            HStack(spacing: DS.Space.inner) {
+                ShelfWidgetView(widget: first, slot: .square, fill: .primary, height: height)
+                ShelfWidgetView(widget: second, slot: .square, fill: .card, height: height)
+            }
         }
     }
 }
@@ -64,8 +79,7 @@ struct NeedsYouWidget: View {
         } else {
             HeroCard {
                 HStack(spacing: DS.Space.rowGap) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: DS.Icon.small, weight: .semibold))
+                    PMIconView(.sparkle, size: DS.Icon.small)
                     Text("Sorted \(store.overnightSorted ?? 0) new emails overnight")
                         .textStyle(.label)
                         .lineLimit(1)
@@ -164,20 +178,21 @@ struct NeedsYouWidget: View {
         }
     }
 
-    /// C3.5 "All clear": soft green with a check.
+    /// C3.5 "All clear": deep fernwood with a check, calm rather than asking for anything (B1 accent).
     private var allClearCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: DS.Space.inner) {
             Image(systemName: "checkmark")
                 .font(.system(size: DS.Icon.button, weight: .bold))
+                .foregroundStyle(DS.Color.fernwood)
                 .frame(width: 44, height: 44)
-                .background(DS.Color.card, in: Circle())
+                .background(DS.Color.onFernwood, in: Circle())
             Text("Nothing needs you").textStyle(.titleS)
             Text("Sorted \(store.overnightSorted ?? 0) new emails overnight.").textStyle(.label)
         }
-        .foregroundStyle(DS.Color.softInk)
+        .foregroundStyle(DS.Color.onFernwood)
         .padding(DS.Space.cardPadHero)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(DS.Color.soft, in: .ds(DS.Radius.r30))
+        .background(DS.Color.fernwood, in: .ds(DS.Radius.r30))
     }
 }
 
@@ -187,25 +202,26 @@ struct UnreadByAccountWidget: View {
     @Environment(MailStore.self) private var store
     let isWide: Bool
     let height: CGFloat
+    var fill: WidgetFill = .primary
 
     var body: some View {
         let total = store.unreadCount(for: .all)
-        WidgetCard(fill: .primary, shape: isWide ? .wide : .square, height: height) {
+        WidgetCard(fill: fill, shape: isWide ? .wide : .square, height: height) {
             WidgetLabel(title: "Unread")
             Text(total.formatted())
                 .textStyle(.displayXL)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
-                .padding(.top, 6)
+                .padding(.top, DS.Space.s8)
             Spacer(minLength: DS.Space.rowGap)
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: DS.Space.tight) {
                 // TODO(spec): with more than three accounts the square widget lists the first three.
                 ForEach(store.connectedAccounts.prefix(isWide ? 4 : 3)) { account in
                     let count = store.unreadCount(for: .account(account.id))
                     Button {
                         withAnimation(DS.Motion.quick) { store.selectAccount(.account(account.id)) }
                     } label: {
-                        HStack(spacing: 6) {
+                        HStack(spacing: DS.Space.s8) {
                             Text(account.name)
                                 .textStyle(DS.TextStyle.caption.weight(.semibold))
                                 .lineLimit(1)
@@ -213,7 +229,7 @@ struct UnreadByAccountWidget: View {
                             if isWide {
                                 bar(count: count, total: total)
                             } else {
-                                Spacer(minLength: 4)
+                                Spacer(minLength: DS.Space.s4)
                             }
                             Text(count.formatted())
                                 .textStyle(DS.TextStyle.caption.weight(.extraBold))
@@ -232,9 +248,9 @@ struct UnreadByAccountWidget: View {
     private func bar(count: Int, total: Int) -> some View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
-                Capsule().fill(DS.Color.onPrimarySoft)
+                Capsule().fill(fill == .primary ? DS.Color.onPrimarySoft : DS.Color.line)
                 Capsule()
-                    .fill(DS.Color.onPrimary)
+                    .fill(fill == .primary ? DS.Color.onPrimary : DS.Color.primary)
                     .frame(width: total > 0 ? max(6, proxy.size.width * CGFloat(count) / CGFloat(total)) : 0)
             }
         }
@@ -248,26 +264,27 @@ struct BillsDueWidget: View {
     @Environment(MailStore.self) private var store
     @Environment(Router.self) private var router
     let height: CGFloat
+    var fill: WidgetFill = .card
 
     var body: some View {
         Button {
             withAnimation(DS.Motion.quick) { store.filter.categories = [.bills] }
         } label: {
-            WidgetCard(fill: .card, height: height) {
+            WidgetCard(fill: fill, height: height) {
                 WidgetLabel(title: "Bills due")
                 if let bill = store.nextBill, let info = bill.bill {
                     Text(info.amount)
                         .textStyle(.displayXL)
                         .lineLimit(1)
                         .minimumScaleFactor(0.4)
-                        .padding(.top, 6)
+                        .padding(.top, DS.Space.s8)
                     Spacer(minLength: DS.Space.rowGap)
                     Text(bill.fromName)
                         .textStyle(DS.TextStyle.caption.weight(.semibold))
                         .lineLimit(1)
                     Text("Due \(info.due)")
                         .textStyle(.caption)
-                        .foregroundStyle(DS.Color.muted)
+                        .foregroundStyle(fill == .primary ? DS.Color.onPrimary : DS.Color.muted)
                 } else {
                     Spacer()
                     Text("Nothing due")

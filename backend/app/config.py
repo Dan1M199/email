@@ -57,6 +57,30 @@ class Settings(BaseSettings):
     # "fake" swaps in an in-memory mailbox for tests and local UI work (APP_ENV=dev only).
     gmail_client: str = "google"
 
+    # Microsoft Entra app registration (personal accounts) for Outlook.com through Microsoft Graph.
+    microsoft_client_id: str = ""
+    microsoft_client_secret: str = ""
+    # "consumers" keeps sign-in to personal Microsoft accounts (SPEC A1: no work accounts).
+    microsoft_tenant: str = "consumers"
+    # "graph" or "fake" (APP_ENV=dev only), like GMAIL_CLIENT.
+    outlook_client: str = "graph"
+    outlook_poll_seconds: int = 20
+
+    # iCloud Mail over IMAP and SMTP, signed in with an app-specific password.
+    icloud_imap_host: str = "imap.mail.me.com"
+    icloud_imap_port: int = 993
+    icloud_smtp_host: str = "smtp.mail.me.com"
+    icloud_smtp_port: int = 587
+    # "imap" or "fake" (APP_ENV=dev only).
+    icloud_client: str = "imap"
+    # The worker keeps an IMAP IDLE connection per iCloud account; this poll is the safety net.
+    icloud_poll_seconds: int = 120
+
+    # Outlook and iCloud have no snooze; snoozed mail waits in this folder until it's due.
+    snooze_folder: str = "Snoozed"
+    # How much of an Outlook or iCloud inbox the first sync pulls.
+    initial_sync_limit: int = 500
+
     @property
     def is_dev(self) -> bool:
         return self.app_env == "dev"
@@ -64,6 +88,19 @@ class Settings(BaseSettings):
     @property
     def google_redirect_uri(self) -> str:
         return f"{self.public_base_url.rstrip('/')}/oauth/google/callback"
+
+    @property
+    def microsoft_redirect_uri(self) -> str:
+        return f"{self.public_base_url.rstrip('/')}/oauth/microsoft/callback"
+
+    def fake(self, provider: str) -> bool:
+        """The in-memory mailbox for this provider (tests, and the app before real sign-in exists)."""
+        choice = {"gmail": self.gmail_client, "outlook": self.outlook_client, "icloud": self.icloud_client}[provider]
+        if choice != "fake":
+            return False
+        if not self.is_dev:
+            raise RuntimeError(f"{provider.upper()}_CLIENT=fake is only allowed with APP_ENV=dev")
+        return True
 
 
 @lru_cache

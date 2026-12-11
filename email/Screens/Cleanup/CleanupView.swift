@@ -34,11 +34,13 @@ struct CleanupView: View {
         }
         .scrollIndicators(.hidden)
         .background(DS.Color.bg)
-        .floatingSheet(isPresented: $showReview) {
+        .stagedFocus(showReview)
+        .sheet(isPresented: $showReview) {
             ReviewSheet(senders: activeSenders(in: Segment.allCases)) { count in
                 showReview = false
                 archiveAll(count: count)
             }
+            .dsSheetPresentation()
         }
         .onDisappear { runTask?.cancel() }
     }
@@ -145,7 +147,7 @@ struct CleanupView: View {
     private var senderList: some View {
         let list = activeSenders(in: [segment])
         if list.isEmpty {
-            EmptyStateCard(systemImage: "checkmark", title: "All tidy", message: "Nothing left in \(segment.title.lowercased()).")
+            EmptyStateCard(icon: .sf("checkmark"), title: "All tidy", message: "Nothing left in \(segment.title.lowercased()).")
         } else {
             LazyVStack(spacing: DS.Space.rowGap) {
                 ForEach(list) { sender in
@@ -161,7 +163,7 @@ struct CleanupView: View {
         let done = store.cleanup.unsubscribed.contains(sender.id)
         return HStack(spacing: DS.Space.inner) {
             Avatar(initials: sender.initials, email: sender.email, initialsSize: 14)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 0) {
                 Text(sender.name)
                     .textStyle(.bodyStrong)
                     .lineLimit(1)
@@ -174,7 +176,11 @@ struct CleanupView: View {
             if isSubscription {
                 StatusButton(title: "Unsubscribe", doneTitle: "Unsubscribed", isDone: done) {
                     store.cleanup.unsubscribed.insert(sender.id)
-                    toasts.show("Unsubscribed") { store.cleanup.unsubscribed.remove(sender.id) }
+                    Quieted.record(sender.email, emails: sender.count)
+                    toasts.show("Unsubscribed") {
+                        store.cleanup.unsubscribed.remove(sender.id)
+                        Quieted.forget(sender.email)
+                    }
                 }
             } else {
                 StatusButton(title: "Archive", doneTitle: "Archived", isDone: false) {
@@ -185,7 +191,9 @@ struct CleanupView: View {
                 }
             }
         }
-        .padding(EdgeInsets(top: DS.Space.inner, leading: 14, bottom: DS.Space.inner, trailing: DS.Space.inner))
+        .padding(.vertical, DS.Space.rowPadV)
+        .padding(.leading, DS.Space.rowPadH)
+        .padding(.trailing, DS.Space.inner)
         .background(DS.Color.card, in: .ds(DS.Radius.r24))
         .transition(.opacity.combined(with: .move(edge: .leading)))
     }
@@ -223,7 +231,7 @@ private struct ReviewSheet: View {
                                 Spacer(minLength: 0)
                             }
                             .foregroundStyle(DS.Color.ink)
-                            .padding(.vertical, 10)
+                            .padding(.vertical, DS.Space.s8)
                             .padding(.horizontal, DS.Space.inner)
                             .background(DS.Color.card, in: .ds(DS.Radius.r22))
                         }
@@ -232,7 +240,6 @@ private struct ReviewSheet: View {
                     }
                 }
             }
-            .frame(maxHeight: 360)
             .scrollIndicators(.hidden)
             PrimaryButton(
                 title: selectedCount == 0 ? "Nothing selected" : "Archive \(selectedCount.formatted()) emails",
@@ -241,6 +248,6 @@ private struct ReviewSheet: View {
                 onArchive(selectedCount)
             }
         }
-        .padding(EdgeInsets(top: DS.Space.inner, leading: DS.Space.screenH, bottom: DS.Space.screenH, trailing: DS.Space.screenH))
+        .padding(DS.Space.sheet)
     }
 }

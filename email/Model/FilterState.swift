@@ -1,8 +1,9 @@
 import Foundation
 
-/// Category chips in the Filter tray (C8). "Needs you" means any pending action.
+/// Category chips in the Filter tray (C8). "Needs you" means any pending action; "To reply / pay / sign"
+/// narrow it to one. Order is the tray's: the first 3 show up front, the rest behind More (C2.1).
 enum FilterCategory: String, CaseIterable, Identifiable {
-    case needsYou, people, bills, receipts, newsletters, promos
+    case needsYou, people, bills, toReply, toPay, toSign, receipts, newsletters, promos
 
     var id: String { rawValue }
 
@@ -11,6 +12,9 @@ enum FilterCategory: String, CaseIterable, Identifiable {
         case .needsYou: "Needs you"
         case .people: "People"
         case .bills: "Bills"
+        case .toReply: "To reply"
+        case .toPay: "To pay"
+        case .toSign: "To sign"
         case .receipts: "Receipts"
         case .newsletters: "Newsletters"
         case .promos: "Promos"
@@ -22,6 +26,9 @@ enum FilterCategory: String, CaseIterable, Identifiable {
         case .needsYou: mail.needsAction != .none
         case .people: mail.category == .people
         case .bills: mail.category == .bills
+        case .toReply: mail.needsAction == .reply
+        case .toPay: mail.needsAction == .pay
+        case .toSign: mail.needsAction == .sign
         case .receipts: mail.category == .receipts
         case .newsletters: mail.category == .newsletters
         case .promos: mail.category == .promos
@@ -30,9 +37,13 @@ enum FilterCategory: String, CaseIterable, Identifiable {
 }
 
 /// Filter tray state (C2.1). Defaults are Newest / Any time with nothing else picked.
+/// Every option enum is in tray order: the first `FilterState.upFront` show in the row, the rest behind More.
 struct FilterState: Equatable {
+    /// Choices shown up front in each tray row (C2.1: three, then More).
+    static let upFront = 3
+
     enum Sort: String, CaseIterable, Identifiable {
-        case newest, priority, oldest, sender
+        case newest, priority, oldest, sender, unreadFirst
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -40,19 +51,21 @@ struct FilterState: Equatable {
             case .priority: "Priority"
             case .oldest: "Oldest"
             case .sender: "Sender"
+            case .unreadFirst: "Unread first"
             }
         }
     }
 
     enum Show: String, CaseIterable, Identifiable {
-        case unread, attachments, pinned, vips
+        case unread, attachments, vips, pinned, highPriority
         var id: String { rawValue }
         var title: String {
             switch self {
             case .unread: "Unread"
             case .attachments: "Attachments"
-            case .pinned: "Pinned"
             case .vips: "VIPs"
+            case .pinned: "Pinned"
+            case .highPriority: "High priority"
             }
         }
 
@@ -62,19 +75,22 @@ struct FilterState: Equatable {
             case .attachments: mail.hasAttachments
             case .pinned: mail.isPinned
             case .vips: mail.isVIP
+            case .highPriority: mail.priority.rank <= MailPriority.high.rank
             }
         }
     }
 
     enum DateRange: String, CaseIterable, Identifiable {
-        case any, today, week, month
+        case any, today, week, yesterday, month, older
         var id: String { rawValue }
         var title: String {
             switch self {
             case .any: "Any time"
             case .today: "Today"
             case .week: "This week"
+            case .yesterday: "Yesterday"
             case .month: "This month"
+            case .older: "Before this month"
             }
         }
 
@@ -83,6 +99,8 @@ struct FilterState: Equatable {
             switch self {
             case .any: return true
             case .today: return calendar.isDateInToday(date)
+            case .yesterday: return calendar.isDateInYesterday(date)
+            case .older: return date < (calendar.dateInterval(of: .month, for: .now)?.start ?? .distantPast)
             case .week: return calendar.isDate(date, equalTo: .now, toGranularity: .weekOfYear)
             case .month: return calendar.isDate(date, equalTo: .now, toGranularity: .month)
             }
@@ -113,16 +131,23 @@ struct FilterState: Equatable {
         self = FilterState()
     }
 
+    func matches(_ mail: Mail, scope: MailboxScope) -> Bool {
+        let accountMatch = accounts.isEmpty
+            ? (scope == .all || scope.accountID == mail.accountID)
+            : accounts.contains(mail.accountID)
+        return accountMatch
+            && show.allSatisfy { $0.matches(mail) }
+            && (categories.isEmpty || categories.contains { $0.matches(mail) })
+            && date.contains(mail.receivedAt)
+    }
+
+    /// How many `mails` pass, without sorting them (the tray's live count).
+    func count(in mails: [Mail], scope: MailboxScope) -> Int {
+        mails.reduce(0) { $0 + (matches($1, scope: scope) ? 1 : 0) }
+    }
+
     func apply(to mails: [Mail], scope: MailboxScope) -> [Mail] {
-        let filtered = mails.filter { mail in
-            let accountMatch = accounts.isEmpty
-                ? (scope == .all || scope.accountID == mail.accountID)
-                : accounts.contains(mail.accountID)
-            return accountMatch
-                && show.allSatisfy { $0.matches(mail) }
-                && (categories.isEmpty || categories.contains { $0.matches(mail) })
-                && date.contains(mail.receivedAt)
-        }
+        let filtered = mails.filter { matches($0, scope: scope) }
         switch sort {
         case .newest:
             return filtered.sorted { $0.receivedAt > $1.receivedAt }
@@ -135,6 +160,10 @@ struct FilterState: Equatable {
         case .sender:
             return filtered.sorted {
                 $0.fromName.localizedCaseInsensitiveCompare($1.fromName) == .orderedAscending
+            }
+        case .unreadFirst:
+            return filtered.sorted {
+                ($0.isUnread ? 0 : 1, $1.receivedAt) < ($1.isUnread ? 0 : 1, $0.receivedAt)
             }
         }
     }

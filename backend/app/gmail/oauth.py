@@ -10,6 +10,7 @@ from urllib.parse import urlencode
 
 import httpx
 
+from ..common import ReauthRequired
 from ..config import Settings
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -17,10 +18,6 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 # Read, label, archive, trash and send. (Full mailbox delete isn't needed: Delete = move to Trash.)
 SCOPES = ["https://www.googleapis.com/auth/gmail.modify"]
-
-
-class ReauthRequired(Exception):
-    """The refresh token was revoked or expired; the account shows "needs you to sign in again"."""
 
 
 @dataclass

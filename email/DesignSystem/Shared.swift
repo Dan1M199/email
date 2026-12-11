@@ -3,33 +3,38 @@ import UIKit
 
 // MARK: - ScreenHeader
 
-/// Pushed-screen header: back IconButton, gap 10, then the `displayXL` title (Cleanup, Settings).
+/// Pushed-screen title (Cleanup, Settings): `pageTitle` in a 44 pt row, optional `pageSubline` under it.
+/// Back lives in the system navigation bar (native button and edge swipe). Once the big title scrolls
+/// away, a compact title fades into the bar, like a native large title collapsing; `trailing` sits in
+/// the bar too.
 struct ScreenHeader<Trailing: View>: View {
     let title: LocalizedStringKey
     var subline: LocalizedStringKey?
     @ViewBuilder var trailing: () -> Trailing
 
-    @Environment(\.dismiss) private var dismiss
+    @State private var titleVisible = true
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                IconButton(systemName: "chevron.left", accessibilityLabel: "Back") { dismiss() }
-                Spacer()
-                trailing()
-            }
-            if let subline {
-                Text(subline)
-                    .textStyle(.label)
-                    .foregroundStyle(DS.Color.muted)
-            }
-            Text(title)
-                .textStyle(.displayXL)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: DS.Space.tight) {
+            PageTitleText(title: title)
+                .onScrollVisibilityChange(threshold: 0.3) { titleVisible = $0 }
+            if let subline { PageSublineText(text: subline) }
         }
         .foregroundStyle(DS.Color.ink)
+        .navigationTitle(title)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Text(title)
+                    .textStyle(.cardTitle)
+                    .foregroundStyle(DS.Color.ink)
+                    .opacity(titleVisible ? 0 : 1)
+                    .animation(DS.Motion.quick, value: titleVisible)
+                    .accessibilityHidden(titleVisible)
+            }
+            if Trailing.self != EmptyView.self {
+                ToolbarItem(placement: .topBarTrailing) { trailing() }
+            }
+        }
     }
 }
 
@@ -39,28 +44,22 @@ extension ScreenHeader where Trailing == EmptyView {
     }
 }
 
-/// Top-level tab title: optional `muted` subline + `displayXL`.
+/// Top-level tab title (Ask): `pageTitle` in a 44 pt row, optional `pageSubline` 4 pt under it,
+/// `trailing` aligned to the title row. Same grid as the Inbox header.
 struct TabTitle<Trailing: View>: View {
     let title: LocalizedStringKey
     var subline: LocalizedStringKey?
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
-        HStack(alignment: .bottom) {
-            VStack(alignment: .leading, spacing: 4) {
-                if let subline {
-                    Text(subline)
-                        .textStyle(.label)
-                        .foregroundStyle(DS.Color.muted)
-                }
-                Text(title)
-                    .textStyle(.displayXL)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .accessibilityAddTraits(.isHeader)
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: DS.Space.tight) {
+                PageTitleText(title: title)
+                if let subline { PageSublineText(text: subline) }
             }
             Spacer(minLength: DS.Space.rowGap)
             trailing()
+                .frame(minHeight: DS.Size.minHit)
         }
         .foregroundStyle(DS.Color.ink)
     }
@@ -69,6 +68,33 @@ struct TabTitle<Trailing: View>: View {
 extension TabTitle where Trailing == EmptyView {
     init(title: LocalizedStringKey, subline: LocalizedStringKey? = nil) {
         self.init(title: title, subline: subline) { EmptyView() }
+    }
+}
+
+/// The page title itself: `pageTitle`, one line, in a 44 pt row so every screen's title sits on the
+/// same line (the Inbox title row is a 44 pt button).
+struct PageTitleText: View {
+    let title: LocalizedStringKey
+
+    var body: some View {
+        Text(title)
+            .textStyle(.pageTitle)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .frame(minHeight: DS.Size.minHit, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// The one secondary line under a page title.
+struct PageSublineText: View {
+    let text: LocalizedStringKey
+
+    var body: some View {
+        Text(text)
+            .textStyle(.pageSubline)
+            .foregroundStyle(DS.Color.muted)
+            .lineLimit(1)
     }
 }
 
@@ -81,15 +107,14 @@ struct SearchFieldButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: DS.Icon.button, weight: .semibold))
+            HStack(spacing: DS.Space.inner) {
+                PMIconView(.ask, size: DS.Icon.button)
                 Text(placeholder)
                     .font(DS.Font.bitter(16, .regular))
                 Spacer(minLength: 0)
             }
             .foregroundStyle(DS.Color.muted)
-            .padding(.horizontal, 18)
+            .padding(.horizontal, DS.Space.s16)
             .frame(height: DS.Size.fieldSearch)
             .background(DS.Color.card, in: Capsule())
             .contentShape(Capsule())
@@ -100,7 +125,8 @@ struct SearchFieldButton: View {
 
 // MARK: - SectionHeader
 
-/// "Priority" `section` title with an optional `link` action ("See all").
+/// "Priority" `section` title with an optional `link` action ("See all"). In a `stack` (16) column it
+/// takes 24 above and 8 below, so it reads as the head of its rows rather than floating between blocks.
 struct SectionHeader: View {
     let title: String
     var actionTitle: LocalizedStringKey?
@@ -121,8 +147,30 @@ struct SectionHeader: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                // Fitts: a 44 pt target that doesn't push the heading away from its rows.
+                .padding(.vertical, -DS.Space.s12)
             }
         }
+        .padding(.top, DS.Space.section - DS.Space.stack)
+        .padding(.bottom, DS.Space.rowGap - DS.Space.stack)
+    }
+}
+
+/// The quiet date line inside a list ("Today", "Last week"): 14 Bold `muted`, inset to the row's
+/// content edge. Groups after the first get 16 more space above, so the gap does most of the grouping
+/// and the words only confirm it.
+struct DateGroupLabel: View {
+    let title: String
+    var isFirst = false
+
+    var body: some View {
+        Text(title)
+            .textStyle(DS.TextStyle.label.weight(.bold))
+            .foregroundStyle(DS.Color.muted)
+            .padding(.leading, DS.Space.s16)
+            .padding(.top, isFirst ? 0 : DS.Space.s16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -141,7 +189,7 @@ struct GroupLabel: View {
 
 /// Positive empty state ("Inbox zero", "No iCloud mail") on a `card` surface.
 struct EmptyStateCard: View {
-    let systemImage: String
+    let icon: Glyph
     let title: String
     let message: String
     var actionTitle: LocalizedStringKey?
@@ -149,8 +197,8 @@ struct EmptyStateCard: View {
 
     var body: some View {
         VStack(spacing: DS.Space.inner) {
-            Image(systemName: systemImage)
-                .font(.system(size: 28, weight: .semibold))
+            // Empty-state art is duotone (B3); kept SF Symbols (checkmark, exclamationmark) stay tinted.
+            GlyphView(icon, size: DS.Icon.emptyState, style: .duotone)
                 .foregroundStyle(DS.Color.softInk)
                 .frame(width: 64, height: 64)
                 .background(DS.Color.soft, in: Circle())
@@ -163,10 +211,10 @@ struct EmptyStateCard: View {
                 .multilineTextAlignment(.center)
             if let actionTitle {
                 OutlineButton(title: actionTitle, action: action)
-                    .padding(.top, 4)
+                    .padding(.top, DS.Space.s4)
             }
         }
-        .padding(DS.Space.cardPadDrop)
+        .padding(DS.Space.cardPadHero)
         .frame(maxWidth: .infinity)
         .background(DS.Color.card, in: .ds(DS.Radius.r28))
         .accessibilityElement(children: .combine)
@@ -182,14 +230,14 @@ struct RemovableChip: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
+            HStack(spacing: DS.Space.tight) {
                 Text(title)
                     .textStyle(DS.TextStyle.label.weight(.extraBold))
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .heavy))
             }
             .foregroundStyle(DS.Color.softInk)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, DS.Space.s12)
             .frame(minHeight: 36)
             .background(DS.Color.soft, in: Capsule())
             .frame(minHeight: DS.Size.minHit)
@@ -267,8 +315,8 @@ struct ToastHost: View {
 
 // MARK: - Swipe back with a hidden navigation bar
 
-/// Every pushed screen draws its own back button and hides the system bar, which disables
-/// the edge-swipe back gesture by default. C5 requires that gesture, so re-enable it.
+/// Message hides the system bar (its header pill holds Back), which disables the edge-swipe back
+/// gesture by default. C5 requires that gesture, so re-enable it.
 extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
     override open func viewDidLoad() {
         super.viewDidLoad()
@@ -289,7 +337,7 @@ extension View {
     func shimmer() -> some View { modifier(Shimmer()) }
 
     /// Success pulse (C11): scale 1 → 1.15 → 1 on the `pulse` spring each time `trigger` changes.
-    func successPulse<T: Equatable>(_ trigger: T) -> some View { modifier(SuccessPulse(trigger: trigger)) }
+    func successPulse<T: Equatable>(_ trigger: T, delay: Double = 0) -> some View { modifier(SuccessPulse(trigger: trigger, delay: delay)) }
 }
 
 private struct Shimmer: ViewModifier {
@@ -322,6 +370,7 @@ private struct Shimmer: ViewModifier {
 
 private struct SuccessPulse<T: Equatable>: ViewModifier {
     let trigger: T
+    var delay: Double = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scale: CGFloat = 1
 
@@ -330,7 +379,7 @@ private struct SuccessPulse<T: Equatable>: ViewModifier {
             .scaleEffect(scale)
             .onChange(of: trigger) {
                 guard !reduceMotion else { return }
-                withAnimation(DS.Motion.pulse) { scale = DS.Motion.pulseScale } completion: {
+                withAnimation(DS.Motion.pulse.delay(delay)) { scale = DS.Motion.pulseScale } completion: {
                     withAnimation(DS.Motion.pulse) { scale = 1 }
                 }
             }

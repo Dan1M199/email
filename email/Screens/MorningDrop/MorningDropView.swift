@@ -61,7 +61,7 @@ struct MorningDropView: View {
                     Text("\(min(session.cursor + 1, session.cardIDs.count)) of \(session.cardIDs.count)")
                         .textStyle(DS.TextStyle.label.weight(.extraBold))
                         .monospacedDigit()
-                        .padding(.horizontal, 14)
+                        .padding(.horizontal, DS.Space.s16)
                         .frame(minHeight: DS.Size.buttonS)
                         .background(DS.Color.card, in: Capsule())
                         .contentTransition(.numericText())
@@ -96,18 +96,18 @@ struct MorningDropView: View {
             if remaining > 2 {
                 RoundedRectangle(cornerRadius: DS.Radius.r36, style: .continuous)
                     .fill(DS.Color.stack2)
-                    .padding(.horizontal, 24)
-                    .padding(.top, 32)
+                    .padding(.horizontal, DS.Space.s24)
+                    .padding(.top, DS.Space.s32)
             }
             if remaining > 1 {
                 RoundedRectangle(cornerRadius: DS.Radius.r36, style: .continuous)
                     .fill(DS.Color.stack1)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 16)
-                    .padding(.bottom, 16)
+                    .padding(.horizontal, DS.Space.s12)
+                    .padding(.top, DS.Space.s16)
+                    .padding(.bottom, DS.Space.s16)
             }
             DropCard(mail: mail, armed: armed)
-                .padding(.bottom, 32)
+                .padding(.bottom, DS.Space.s32)
                 .offset(dragOffset)
                 .rotationEffect(.degrees(reduceMotion ? 0 : Double(dragOffset.width / 24)))
                 .gesture(dragGesture(for: mail))
@@ -156,7 +156,7 @@ struct MorningDropView: View {
                 Button {
                     fly(action, mail: mail)
                 } label: {
-                    VStack(spacing: 6) {
+                    VStack(spacing: DS.Space.s8) {
                         Image(systemName: action.systemImage)
                             .font(.system(size: DS.Icon.barLarge, weight: .semibold))
                             .foregroundStyle(suggested ? DS.Color.onPrimary : DS.Color.ink)
@@ -245,7 +245,7 @@ private struct DropCard: View {
     @Environment(MailStore.self) private var store
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: DS.Space.stack) {
             HStack(spacing: DS.Space.inner) {
                 Avatar(initials: mail.initials, email: mail.fromEmail)
                 VStack(alignment: .leading, spacing: 0) {
@@ -265,10 +265,9 @@ private struct DropCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if let drop = mail.drop {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: DS.Space.tight) {
                     HStack(spacing: DS.Space.rowGap) {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: DS.Icon.label, weight: .semibold))
+                        PMIconView(.sparkle, size: DS.Icon.label)
                         Text("Suggested: \(drop.suggestion.title)")
                             .font(DS.Font.bitter(15, .extraBold, relativeTo: .callout))
                     }
@@ -277,7 +276,7 @@ private struct DropCard: View {
                         .lineHeight(.multiple(factor: 1.4))
                 }
                 .foregroundStyle(DS.Color.softInk)
-                .padding(.vertical, 14)
+                .padding(.vertical, DS.Space.rowPadV)
                 .padding(.horizontal, DS.Space.rowPadH)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(DS.Color.soft, in: .ds(DS.Radius.r24))
@@ -296,10 +295,10 @@ private struct DropCard: View {
                 Text(armed.title)
                     .font(DS.Font.bitter(15, .extraBold, relativeTo: .callout))
                     .foregroundStyle(DS.Color.onPrimary)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, DS.Space.s8)
                     .padding(.horizontal, DS.Space.rowPadH)
                     .background(DS.Color.primary, in: Capsule())
-                    .padding(.top, -16)
+                    .padding(.top, -DS.Space.s16)
                     .transition(.opacity)
             }
         }
@@ -317,7 +316,7 @@ private struct DropDoneView: View {
     @Environment(MailStore.self) private var store
 
     var body: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: DS.Space.stack) {
             Spacer(minLength: 0)
             Image(systemName: "checkmark")
                 .font(.system(size: 52, weight: .bold))
@@ -332,7 +331,7 @@ private struct DropDoneView: View {
                 .foregroundStyle(DS.Color.muted)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: DS.Space.rowGap), count: 4), spacing: DS.Space.rowGap) {
                 ForEach([DropAction.archive, .keep, .snooze, .reply]) { action in
-                    VStack(spacing: 2) {
+                    VStack(spacing: DS.Space.tight) {
                         Text("\(session.tallies[action] ?? 0)")
                             .textStyle(.titleS)
                         Text(action.pastTense)
@@ -341,8 +340,8 @@ private struct DropDoneView: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                     }
-                    .padding(.vertical, 14)
-                    .padding(.horizontal, 4)
+                    .padding(.vertical, DS.Space.s12)
+                    .padding(.horizontal, DS.Space.s4)
                     .frame(maxWidth: .infinity)
                     .background(DS.Color.card, in: .ds(DS.Radius.r24))
                     .accessibilityElement(children: .combine)
@@ -351,7 +350,7 @@ private struct DropDoneView: View {
             Text("\(store.dropStreak)-day streak")
                 .font(DS.Font.bitter(15, .extraBold, relativeTo: .callout))
                 .foregroundStyle(DS.Color.softInk)
-                .padding(.vertical, 8)
+                .padding(.vertical, DS.Space.s8)
                 .padding(.horizontal, DS.Space.rowPadH)
                 .background(DS.Color.soft, in: Capsule())
             Spacer(minLength: 0)
@@ -391,7 +390,7 @@ private struct DropReplySheet: View {
                 Spacer()
                 Text("Reply").textStyle(.section)
                 Spacer()
-                IconButton(systemName: "arrow.up", accessibilityLabel: "Send", variant: .filled, action: onSend)
+                IconButton(.send, accessibilityLabel: "Send", variant: .filled, action: onSend)
             }
             Text("To \(mail.fromName) · \(mail.subject)")
                 .textStyle(.caption)

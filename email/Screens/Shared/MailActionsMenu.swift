@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The long-press menu for a message (C4.3). Shared by list rows and the Message view's More button,
-/// so both always offer the same actions with the same names.
+/// so both always offer the same actions with the same names. Hick's law: the frequent actions sit at
+/// the top level (three paired rows, Snooze, Move, Select); the occasional ones fold into More.
 struct MailActionsMenu: View {
     let mail: Mail
     /// The list the message belongs to (for opening and replying).
@@ -26,22 +27,22 @@ struct MailActionsMenu: View {
     var body: some View {
         let id = mail.id
         if showsOpen {
-            Button("Open", systemImage: "envelope.open") {
+            Button {
                 router.openMessage(id, in: context, folder: folder)
-            }
+            } label: { Label("Open", pm: .read) }
         }
         ControlGroup {
-            Button("Reply", systemImage: "arrowshape.turn.up.left") {
+            Button {
                 if let onReply { onReply() } else { actions.reply(to: mail, in: context) }
-            }
-            Button("Forward", systemImage: "arrowshape.turn.up.right") { actions.forward(mail) }
+            } label: { Label("Reply", pm: .reply) }
+            Button { actions.forward(mail) } label: { Label("Forward", pm: .forward) }
         }
         ControlGroup {
             if let archive = folder.archiveAction(for: mail) {
-                Button(archive.title, systemImage: archive.systemImage) { actions.perform(archive, on: [id]) }
+                Button { actions.perform(archive, on: [id]) } label: { Label(archive.title, glyph: archive.icon) }
             }
             if let delete = folder.deleteAction(for: mail) {
-                Button(delete.title, systemImage: delete.systemImage, role: .destructive) { actions.perform(delete, on: [id]) }
+                Button(role: .destructive) { actions.perform(delete, on: [id]) } label: { Label(delete.title, glyph: delete.icon) }
             }
         }
         ControlGroup {
@@ -49,7 +50,7 @@ struct MailActionsMenu: View {
             menuButton(.pin)
         }
         if mail.snoozedUntil != nil {
-            Button("Move to inbox", systemImage: "tray") { actions.unsnooze(mail) }
+            Button { actions.unsnooze(mail) } label: { Label("Move to inbox", pm: .inbox) }
         }
         if folder.allowsSnooze {
             SnoozeMenu { date in
@@ -59,28 +60,36 @@ struct MailActionsMenu: View {
             }
         }
         // The account's folders load from the server, so they're picked in the Move sheet.
-        Button("Move to…", systemImage: SwipeAction.move.icon) { actions.requestMove([id]) }
-        if folder == .inbox {
-            Button("Mute thread", systemImage: "bell.slash") { actions.mute(mail) }
-            if mail.hasListUnsubscribe {
-                menuButton(.unsubscribe)
-            }
-            Button("Block sender", systemImage: "hand.raised", role: .destructive) { actions.block(mail) }
-        }
-        if mail.priority.isPriority {
-            Button("Not important", systemImage: "arrow.down.circle") { actions.setImportant(mail, false) }
-        } else {
-            Button("Important", systemImage: "exclamationmark.circle") { actions.setImportant(mail, true) }
-        }
+        Button { actions.requestMove([id]) } label: { Label("Move to…", glyph: SwipeAction.move.icon) }
         if let onSelect {
-            Button("Select", systemImage: "checkmark.circle", action: onSelect)
+            Button(action: onSelect) { Label("Select", pm: .check) }
+        }
+        Menu {
+            if mail.priority.isPriority {
+                Button("Not important", systemImage: "arrow.down.circle") { actions.setImportant(mail, false) }
+            } else {
+                Button("Important", systemImage: "exclamationmark.circle") { actions.setImportant(mail, true) }
+            }
+            if folder == .inbox {
+                Button { actions.mute(mail) } label: { Label("Mute thread", pm: .mute) }
+                if mail.hasListUnsubscribe {
+                    menuButton(.unsubscribe)
+                }
+                Section {
+                    Button(role: .destructive) { actions.block(mail) } label: { Label("Block sender", pm: .block) }
+                }
+            }
+        } label: {
+            Label("More", pm: .more)
         }
     }
 
     /// A menu item named and iconed exactly like the swipe action it runs.
     private func menuButton(_ action: SwipeAction, role: ButtonRole? = nil) -> some View {
-        Button(action.label(for: mail), systemImage: action.icon(for: mail), role: role) { [actions, mail] in
+        Button(role: role) { [actions, mail] in
             actions.perform(action, on: mail)
+        } label: {
+            Label(action.label(for: mail), glyph: action.icon(for: mail))
         }
     }
 }

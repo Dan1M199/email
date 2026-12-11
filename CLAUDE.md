@@ -1,4 +1,4 @@
-# Mail app: standing instructions
+# Paper Mail: standing instructions
 
 - The build spec is `Design/SPEC.md`. Read Part 0 before any work, and the matching section before each task.
 - Visual references: `Design/screens/*.png` (day and night for every screen). Match them. If the spec and a screenshot disagree, the spec wins.
@@ -9,3 +9,4 @@
 - Build in the milestone order in SPEC.md Part D. Stop at the end of each milestone and summarize what to check on device.
 - Never put the Anthropic API key or provider OAuth secrets in the app. AI calls go through the backend (SPEC.md A3).
 - If something isn't specified, follow Apple's HIG and leave `// TODO(spec): …` rather than inventing visuals.
+- `design_rules.md` (speed, spacing scale, native iOS patterns) is applied; SPEC.md B3, B4 and C11 record how. Spacing comes only from `DS.Space` (4 · 8 · 12 · 16 · 24 · 32).

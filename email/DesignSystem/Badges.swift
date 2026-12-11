@@ -60,14 +60,21 @@ struct Tag: View {
     let title: String
     var variant: Variant = .soft
     var size: Size = .row
+    /// Account tags lead with the provider's logo, so a nicknamed account ("Work") still says Outlook.
+    var logo: AccountKind?
 
     var body: some View {
-        Text(title)
-            .textStyle(size == .row ? .micro : DS.TextStyle.micro.size(13, lineHeight: 18))
-            .lineLimit(1)
+        HStack(spacing: DS.Space.s4) {
+            if let logo, logo != .all {
+                ProviderLogo(account: logo, size: DS.Size.tagLogo)
+            }
+            Text(title)
+                .textStyle(size == .row ? .micro : DS.TextStyle.micro.size(13, lineHeight: 18))
+                .lineLimit(1)
+        }
             .foregroundStyle(variant == .outline ? DS.Color.muted : DS.Color.softInk)
-            .padding(.vertical, size == .row ? 3 : 4)
-            .padding(.horizontal, size == .row ? 10 : 12)
+            .padding(.vertical, DS.Space.s4)
+            .padding(.horizontal, size == .row ? DS.Space.s8 : DS.Space.s12)
             .background {
                 switch variant {
                 case .soft: Capsule().fill(DS.Color.soft)
@@ -112,8 +119,8 @@ struct CountBadge: View {
             .lineLimit(1)
             .monospacedDigit()
             .foregroundStyle(isSelected ? DS.Color.onPrimary : DS.Color.softInk)
-            .padding(.horizontal, style == .inline ? 10 : 6)
-            .padding(.vertical, style == .inline ? 2 : 0)
+            .padding(.horizontal, style == .inline ? DS.Space.s12 : DS.Space.s8)
+            .padding(.vertical, style == .inline ? DS.Space.s4 : 0)
             .frame(minWidth: minSide, minHeight: minSide)
             .background(isSelected ? DS.Color.primary : DS.Color.soft, in: Capsule())
     }
@@ -126,6 +133,9 @@ struct Chip: View {
     let title: LocalizedStringKey
     let isOn: Bool
     let action: () -> Void
+
+    /// Counts turn-ons, so the chip pulses when picked and not when cleared.
+    @State private var picks = 0
 
     var body: some View {
         Button(action: action) {
@@ -143,8 +153,26 @@ struct Chip: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(PressableStyle())
+        .successPulse(picks)
+        .sensoryFeedback(.selection, trigger: isOn)
+        .onChange(of: isOn) { _, on in
+            if on { picks += 1 }
+        }
         .animation(DS.Motion.quick, value: isOn)
         .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+// MARK: - NewDot
+
+/// 8 pt `pop` dot: "you haven't seen this yet". The app's rarest mark (B1); VoiceOver says "New".
+struct NewDot: View {
+    var body: some View {
+        Circle()
+            .fill(DS.Color.pop)
+            .frame(width: DS.Size.newDot, height: DS.Size.newDot)
+            .accessibilityElement()
+            .accessibilityLabel("New")
     }
 }
 
@@ -206,6 +234,46 @@ enum AccountKind: String, CaseIterable, Identifiable, Codable {
     }
 
     var textColor: Color { self == .all ? DS.Color.onPrimary : DS.Color.onTint }
+
+    /// What the account calls its own folders: Gmail has labels (mail can have several); Outlook and
+    /// iCloud have folders.
+    var folderNoun: String { self == .gmail ? "label" : "folder" }
+
+    /// The company behind the account: Google for Gmail, Apple for iCloud, Microsoft for Outlook.
+    var providerName: String {
+        switch self {
+        case .all: "Paper Mail"
+        case .gmail: "Google"
+        case .icloud: "Apple"
+        case .outlook: "Microsoft"
+        }
+    }
+}
+
+/// The provider's own mark, in its own colors: Google's G, Microsoft's four squares, and Apple's logo
+/// (the system `apple.logo`, in `ink`, as Apple asks for a single-color mark).
+struct ProviderLogo: View {
+    let account: AccountKind
+    let size: CGFloat
+
+    var body: some View {
+        Group {
+            switch account {
+            case .gmail: Image(.logoGoogle).resizable().scaledToFit()
+            case .outlook: Image(.logoMicrosoft).resizable().scaledToFit()
+            case .icloud:
+                Image(systemName: "apple.logo")
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundStyle(DS.Color.ink)
+                    // The symbol's leaf makes it read low; nudge it up to sit optically centred.
+                    .offset(y: -size * 0.04)
+            case .all: EmptyView()
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
 }
 
 /// Account badge circle (switcher 44 / 17 pt letter, settings 36).
@@ -216,13 +284,24 @@ struct AccountBadge: View {
     var letter: String?
 
     var body: some View {
-        Avatar(
-            initials: letter ?? account.badgeLetter,
-            diameter: diameter,
-            fill: account.fill,
-            textColor: account.textColor,
-            initialsSize: diameter >= DS.Size.avatarRow ? 17 : nil
-        )
+        if account == .all || letter != nil {
+            Avatar(
+                initials: letter ?? account.badgeLetter,
+                diameter: diameter,
+                fill: account.fill,
+                textColor: account.textColor,
+                initialsSize: diameter >= DS.Size.avatarRow ? 17 : nil
+            )
+        } else {
+            // A real mailbox shows its provider's logo on a `bg` circle with a hairline, so the logo's
+            // own colors stay true on every surface, Day and Night.
+            ProviderLogo(account: account, size: diameter * DS.Size.badgeLogoRatio)
+                .frame(width: diameter, height: diameter)
+                .background(DS.Color.bg, in: Circle())
+                .overlay { Circle().strokeBorder(DS.Color.line, lineWidth: DS.Border.hairline) }
+                .accessibilityElement()
+                .accessibilityLabel(account.name)
+        }
     }
 }
 

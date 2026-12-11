@@ -13,11 +13,14 @@ enum Route: Hashable {
     /// Settings → an account, by `ConnectedAccount.id`.
     case account(String)
     case addAccount
+    /// iCloud's address + app-specific password page; `email` when signing in again.
+    case icloudSignIn(email: String?)
     case components
 }
 
 enum SettingsPage: String, Hashable {
-    case swipeActions, widgets, notifications, aiSorting, morningDrop
+    /// `swipeCustomize` is the full five-slot page behind Swipe actions' "More customization".
+    case swipeActions, swipeCustomize, widgets, notifications, aiSorting, morningDrop
 }
 
 @Observable
@@ -25,6 +28,16 @@ final class Router {
     var path: [Route] = []
     var tab = AppTab.inbox
     var showFilter = false
+    /// Bumped by "Show N emails": the filter button gives the success haptic.
+    var filterConfirmed = 0
+    /// Bumped as the tray lands back in the filter button (however it was closed): the button pulses.
+    var filterLanded = 0
+    /// The filter tray covers the filter button (open, or still folding back): the real button hides.
+    var filterCovered = false
+    /// The bottom bar is shrunk (scrolling down the Inbox, or a tap elsewhere on the screen).
+    var barMinimized = false
+    /// The filter button's frame in global space at rest, so the tray can grow out of it (C2.1).
+    @ObservationIgnored var filterButtonFrame: CGRect?
     /// The Inbox account dropdown is open (C2.2). Open and close it through `openSwitcher` /
     /// `closeSwitcher` so the title morph knows which name travels.
     var showSwitcher = false
@@ -42,7 +55,6 @@ final class Router {
     var switcherOpenRequest = 0
     var showCompose = false
     var showDrop = false
-    var showAvatarMenu = false
     /// Compose draft kept for the session, so closing the sheet never loses text.
     var composeDraft = ComposeDraft()
 
@@ -230,7 +242,12 @@ final class UndoCenter {
 /// Settings stored in UserDefaults via @AppStorage.
 enum Prefs {
     static let showShelf = "showShelf"
-    static let shelfSecondPage = "shelfSecondPage"
+    static let shelfLayout = "shelfLayout"
+    /// When the app last went to the background: "New since you looked" counts mail after it.
+    static let lastLooked = "lastLooked"
+    /// Unsubscribed senders and their email counts (`Quieted`).
+    static let quieted = "quieted"
+    static let seenWidgets = "seenWidgets"
     static let notifications = "notifications"
     static let aiSorting = "aiSorting"
     static let dropNudge = "dropNudge"
@@ -239,12 +256,6 @@ enum Prefs {
     static let swipeLeftShort = "swipeLeftShort"
     static let swipeLeftShort2 = "swipeLeftShort2"
     static let swipeRightShort = "swipeRightShort"
-}
-
-enum ShelfSecondPage: String, CaseIterable, Identifiable {
-    case twoSquares, oneWide
-    var id: String { rawValue }
-    var title: String { self == .twoSquares ? "2 squares" : "1 wide" }
 }
 
 enum NotificationLevel: String, CaseIterable, Identifiable {

@@ -1,4 +1,4 @@
-# Mail App: Build Spec
+# Paper Mail: Build Spec
 
 Personal iOS mail client for Dan's iCloud, Gmail and Outlook accounts, with AI sorting, Ask your inbox, Morning Drop and Cleanup.
 
@@ -155,7 +155,7 @@ Response contract to the app:
 
 | Entity | Key fields |
 |---|---|
-| `Account` | id, provider (gmail/icloud/outlook), nickname (optional, user-set), email, colorToken, unreadCount, lastSyncAt, status (ok/needsReauth). Identity is the id, never the provider: two Gmail accounts coexist. Display name = nickname, else the provider name if it's the only one of its kind, else the email's local part ("dan.work"). |
+| `Account` | id, provider (gmail/icloud/outlook), nickname (optional, user-set), email, colorToken, unreadCount, lastSyncAt, status (ok/needsReauth). Identity is the id, never the provider: two Gmail accounts coexist. Display name = nickname, else the provider name if it's the only one of its kind, else the email's local part ("dan.work"). The display name is what the switcher, row and message tags, filter chips, compose's From menu, Morning Drop and widgets show. **Settings → the account → Nickname** (Dec 10): an inline field in its own group (the whole 52 pt row is the field, `bodyStrong`, placeholder = the provider name, words capitalised, no autocorrect, a clear button while typing), with the note "Shown in the switcher, on every email and in widgets. Leave it empty to use “Gmail”." Return or leaving the field saves it (trimmed, up to 64 characters; unchanged = no request). Optimistic: the new name shows everywhere at once; if the backend refuses, the old name and the field's old text come back with "Couldn't rename the account". Replaces the earlier Name row + alert. |
 | `Folder` (server, not cached) | id (role name or Gmail label id), role (inbox/starred/snoozed/sent/drafts/archive/junk/trash, or none for a label), name, path, parentId, unread, total |
 | `FavoriteFolder` (device) | scope (all / account id), folder; shown on the switcher's first page |
 | `Message` | id, accountId, threadId, from (name, email), to, cc, subject, snippet, bodyPlain, bodyHTML, receivedAt, isRead, isPinned, snoozedUntil, hasAttachments, listUnsubscribe, classification (A3 JSON) |
@@ -192,19 +192,29 @@ Create these as Color Set assets (Any / Dark appearance) in `Assets.xcassets/Col
 | `link` | `#266540` | `#72BE90` | Text links, "See all", Reset |
 | `scrim` | `#12331F` @ 35% | `#000000` @ 55% | Behind sheets and menus |
 | `stack1` / `stack2` | `#E7DFC8` / `#DCD3BA` | `#2E302D` / `#232523` | Morning Drop cards peeking behind |
-| `swipeDelete` / `onSwipeDelete` | `#B5473A` / `#FFF8F3` | `#E0806E` / `#2A0F0B` | Delete swipe fill / its text and icon; `swipeDelete` also fills Empty Trash |
-| `swipeArchive` / `onSwipeArchive` | `#E39A8C` / `#4A1710` | `#9C4A3F` / `#FFF1EC` | Archive swipe fill / text and icon |
-| `swipeRead` / `onSwipeRead` | `#2F7D4F` / `#FFFAEE` | `#4AA372` / `#141514` | Read / Unread swipe fill / text and icon |
-| `swipePin` / `onSwipePin` | `#D6A23A` / `#2E2105` | `#E0B454` / `#2A1E05` | Pin swipe fill / text and icon |
-| `swipeSnooze` / `onSwipeSnooze` | `#4E6E99` / `#F7F9FC` | `#86A4CE` / `#0F1A2A` | Snooze swipe fill / text and icon |
-| `swipeMove` / `onSwipeMove` | `#776C5C` / `#FFFCF5` | `#ABA08D` / `#1C1914` | Move swipe fill / text and icon |
-| `swipeUnsubscribe` / `onSwipeUnsubscribe` | `#7B4E80` / `#FCF5FD` | `#B88CBD` / `#24122A` | Unsubscribe swipe fill / text and icon |
+| `swipeDelete` / `onSwipeDelete` | `#8C2B20` / `#FFF3EC` | `#B8402F` / `#FFF3EC` | Delete swipe fill / its text and icon; `swipeDelete` also fills Empty Trash |
+| `swipeArchive` / `onSwipeArchive` | `#2A6E46` / `#FFFAEE` | `#2F7A4E` / `#F3FBF4` | Archive swipe fill / text and icon |
+| `swipeRead` / `onSwipeRead` | `#CFE7D6` / `#1B4B2F` | `#2A4632` / `#CFEBD8` | Read / Unread swipe fill / text and icon |
+| `swipePin` / `onSwipePin` | `#F0D58E` / `#3B2B05` | `#4B3E1C` / `#F3DB97` | Pin swipe fill / text and icon |
+| `swipeSnooze` / `onSwipeSnooze` | `#3F5D84` / `#F5F8FD` | `#46668F` / `#F3F7FD` | Snooze swipe fill / text and icon |
+| `swipeMove` / `onSwipeMove` | `#6B6253` / `#FFFCF5` | `#6E6657` / `#FFFCF5` | Move swipe fill / text and icon |
+| `swipeUnsubscribe` / `onSwipeUnsubscribe` | `#5F3F68` / `#FBF3FC` | `#7A5285` / `#FBF3FC` | Unsubscribe swipe fill / text and icon |
 | `tintGreen` / `tintBlue` / `tintAmber` / `tintPurple` | `#C9E8D3` / `#D3E0F2` / `#F3DDC2` / `#E4D8F0` | `#2F7D4F` / `#3A5F8C` / `#8A5A2B` / `#6B4C8A` | Avatar and account badge fills |
 | `onTint` | `#12331F` | `#F4EEDD` | Initials on tint fills |
+| `oatChai` / `onOatChai` | `#DCC29A` / `#2B1E10` | `#D2B88F` / `#1E1710` | Accent: warm fill for large surfaces |
+| `fernwood` / `onFernwood` | `#1C4534` / `#F4EEDD` | `#2F6650` / `#F4EEDD` | Accent: deep green for weighty, calm surfaces |
+| `pop` / `onPop` | `#C43A64` / `#FFFAEE` | `#E8678F` / `#1A1013` | Raspberry, green's complement: rare highlights only |
 
+- **Accents** (Dec 10, Dan). Green (`primary`) stays the main color; these sit beside it.
+  - **Oat chai** is a fill for large surfaces only: a card, a badge, an illustration, a page tint. By day it is 1.4:1 against `bg` and 1.6:1 against `card`, so it never carries a button, a line, an outline or a small mark on paper (tried as `primary` on Dec 10 and reverted for exactly that). By night it reads well (9:1 on `bg`). Text on it is always `onOatChai` (9.4:1).
+  - **Fernwood** is the deep green: weightier and calmer than `primary`, for a surface that should feel grounded (a hero card that isn't asking for action, an empty-state panel). By night it lifts to `#2F6650`, a fill at 2.6:1 against `bg`, so use it for large areas, not hairlines or small marks. Text on it is `onFernwood` (9.3:1 day, 5.8:1 night).
+  - **Pop** is raspberry, opposite green on the color wheel, so it jumps out of an all-green-and-paper screen. Rule: at most one small pop element on a screen, and most screens have none. It's for a single "look here" moment (a new-feature dot, a streak milestone, a one-time highlight), never a large fill, never body text on `bg` (4.2:1), and never for errors or destructive actions (those stay `swipeDelete`). Text on it is `onPop` (4.9:1 day, 6.0:1 night).
+  - Where they live now (Dec 10, Dan): **Paper stack** is always oat chai (`WidgetFill.oat`, `onOatChai` text, in any slot; warm paper for a widget about paper). The **"Nothing needs you"** all-clear card (C3.5) is fernwood with `onFernwood` text and its check in a 44 `onFernwood` circle with a `fernwood` checkmark. **Pop** is the 8 pt `NewDot` (`DS.Size.newDot`, VoiceOver "New"): on Settings → Widgets after the title while the catalog has a widget you haven't met, and beside each such widget's name in the gallery (one kind of marker on that screen, which counts as its one pop moment). The Components screen (Settings → Developer) shows all four as swatches.
 - **Swipe tokens:** each fill/text pair meets WCAG 4.5:1 in both themes; keep it that way when adjusting. The text token colors both the label and the icon.
+- **Swipe palette tone** (Dec 10, Dan): weight follows consequence. Delete is the darkest, most saturated fill (oxblood), so it reads as serious; Unsubscribe (plum) is the other one-way action. Archive (app green, a shade under `primary`), Snooze (slate blue) and Move (warm taupe) are routine, mid-depth inks. Read / Unread and Pin are quick toggles, so they get soft light fills (`soft`-family mint, butter) with dark text, the quietest swipe on the screen. Night keeps the same order: toggles become dark tints with light text; Delete stays the brightest red.
 - **Sender avatars:** pick a tint by a stable hash of the sender's email address (4 tints).
-- **Account colors** (fixed everywhere: switcher, settings, row tags): All mail = `primary` with `onPrimary` text; Gmail = `tintAmber`; iCloud = `tintBlue`; Outlook = `tintPurple`. Always shown with the account name; never color alone.
+- **Account colors** (fixed everywhere a color stands for an account, e.g. Paper stack envelopes): All mail = `primary` with `onPrimary` text; Gmail = `tintAmber`; iCloud = `tintBlue`; Outlook = `tintPurple`. Always shown with the account name; never color alone.
+- **Provider logos** (Dec 10, Dan): a real account's badge is its provider's own mark, not a letter: Google's G (Gmail), Microsoft's four squares (Outlook), Apple's logo (iCloud; the system `apple.logo` in `ink`, as Apple asks for a single-color mark). Drawn at 0.46 of the badge (`DS.Size.badgeLogoRatio`) on a `bg` circle with a 1.5 `line` hairline, so the brand colors stay true in Day and Night. All mail keeps its `primary` badge with the account count. Google and Microsoft are vector SVGs in `Assets.xcassets/Logos` with their brand colors baked in. Every account tag on a mail row and in the message header leads with a 12 pt logo (`DS.Size.tagLogo`), so a nicknamed account ("Work") still shows its provider. `ProviderLogo` draws all three.
 - **Unsubscribe button outline text** in night uses `link` (#72BE90) instead of `primary`.
 
 **Verified contrast (WCAG):** ink/bg 11.8 day, 14.9 night · muted/bg 5.2 day · muted/card 5.9 day, 6.8 night · onPrimary/primary 4.8 day, 5.9 night · link/bg 6.0 day · link/card 6.7 night · softInk/soft 8.1 day, 8.3 night. All pass AA for body text.
@@ -219,7 +229,7 @@ Expose as `DS.Font.*`. Every style uses `Font.custom(_:size:relativeTo:)` so Dyn
 
 | Token | Font | Size / line height | Tracking | relativeTo | Used for |
 |---|---|---|---|---|---|
-| `displayXL` | Archivo Black | 44 / 44 | −1 | .largeTitle | Screen titles: Ask, Cleanup, Settings, "All clear" |
+| `displayXL` | Archivo Black | 44 / 44 | −1 | .largeTitle | "All clear" (Morning Drop finish). Page titles moved to `pageTitle` Dec 10. |
 | `displayL` | Archivo Black | 40 / 40 | −1 | .largeTitle | Inbox account title ("All mail") |
 | `displayNum` | Archivo Black | 48 / 48 | −1 | .largeTitle | Cleanup count ("1,206") |
 | `titleL` | Archivo Black | 30 / 32 | −0.5 | .title | Message subject (balanced wrap) |
@@ -244,7 +254,7 @@ Sentence case everywhere. No all-caps labels.
 
 | Token | Value | Used for |
 |---|---|---|
-| `r18` | 18 | Menu items inside the avatar menu |
+| `r18` | 18 | (spare; the avatar menu is a native Menu now) |
 | `r22` | 22 | Ask source chip, settings rows, prompt chips, account dropdown rows |
 | `r24` | 24 | Message rows, sender rows, tally tiles, suggestion box, question bubble |
 | `r26` | 26 | Avatar menu, Cleanup segmented track |
@@ -253,35 +263,40 @@ Sentence case everywhere. No all-caps labels.
 | `r36` | 36 | Sheets, Morning Drop cards |
 | `capsule` | height ÷ 2 | All buttons, chips, fields, tags, badges, tab bar, avatars (circles) |
 
-**Spacing** (`DS.Space`): `screenH` 20 · `stack` 16 (between blocks on a screen; Message uses 18, Ask uses 14) · `rowGap` 8 · `chipGap` 8 · `tagGap` 6 · `inner` 12 · `cardPad` 20 (hero), 18 (answer/summary), 14×16 (rows), 22 (Drop card).
+**Spacing** (`DS.Space`; Dec 9, from `design_rules.md`). One scale for every gap, padding and margin: **4 · 8 · 12 · 16 · 24 · 32**, nothing else (`s4`…`s32`). Structure (screen margins, gaps between blocks, card padding) is a multiple of 8; 4 and 12 only for tight gaps inside a group (title + subtitle, icon + label, a control's own padding). Related things sit close (4–12), separate blocks further apart (16–24). Bigger text gets more padding.
+- Roles: `screenH` 16 · `stack` 16 (between blocks, every screen) · `section` 24 (above a section heading; between Settings groups) · `rowGap` / `chipGap` / `tagGap` 8 · `inner` 12 · `tight` 4 · `topInset` 8 · `cardPadHero` 24 (cards with display or title text: hero, Ask answer, Drop card, empty states) · `cardPadAnswer` 16 (body-text cards: Message summary, widgets) · rows 12×16 · `groupInset` 4 (grouped container to its rows) · `sheet` 24 top, 16 sides and bottom.
+- Section headings ("Pinned", "Priority", "Everything else") take 24 above and 8 below, so they head their rows.
+- **Date groups** (Dec 10, Dan): a list in date order (sort Newest or Oldest) breaks into runs by when mail arrived: Today, Yesterday, Last few days (2–6 days ago), Last week (7–13), "Earlier in December" (rest of this month), then month names ("November"; "November 2025" in an earlier year). This covers the inbox's Latest / Everything else list, filtered lists and server folders; Pinned and Priority stay whole. The space does most of the grouping: each group after the first gets 16 extra above it (24 between groups vs. 8 between rows), and a quiet `DateGroupLabel` (`label` Bold, `muted`, inset 16 to the row content, VoiceOver header) sits 8 above its rows. Other sorts (Priority, Sender, Unread first) stay ungrouped. The label fades in and out as groups appear or empty.
+- The Inbox subline (count and date) fades out with the avatar while the account switcher is open, and back in once it closes, so the date never shows through the panel.
+- Each screen's structure uses at most three sizes, normally 8 · 16 · 24; 4 and 12 appear only inside components.
+- These replace the earlier 20 / 18 / 14 / 22 / 10 / 6 values wherever the screenshots show them; the screenshots are still the reference for everything else.
 
 **Sizes** (`DS.Size`): `iconButton` 44 · `avatar` 44 (rows), 40 (source chip), 36 (settings) · `chip` 44 high · `field` 50 high (Inbox search), 56 (Ask input), 60 (reply bar) · `buttonL` 56 · `buttonM` 48 · `buttonS` 40–44 · `barItem` 64 (filter, compose, tab bar height) · `tabItem` 48 · `actionCircle` 64 (Drop) · `doneCheck` 104. Minimum hit target 44 everywhere.
 
-**Borders:** 1.5 pt `line` on floating or card-on-card elements: tab bar, filter button, avatar menu, reply bar, Drop card, unselected filter chips, outline tags, outline buttons. 2 pt `primary` for: Ask input, Unsubscribe outline button. The account dropdown panel uses the 1.5 pt `line` border. **No shadows.**
+**Borders:** 1.5 pt `line` on floating or card-on-card elements: tab bar, filter button, reply bar, Drop card, unselected filter chips, outline tags, outline buttons. 2 pt `primary` for: Ask input, Unsubscribe outline button. The account dropdown panel uses the 1.5 pt `line` border. **No shadows.**
 
-**Bottom fade:** list screens draw a gradient behind the bottom bar: `bg` at 0% opacity → `bg` at 100% by 55% of its height. Height 130 (Inbox), 120 (Message), 190 (Ask, covers the input too). Not hit-testable.
+**Bottom bar glass:** no fade behind the bar on Inbox; the list scrolls under it. The filter button and tab pill are frosted (`ultraThinMaterial` under `card` at 55%, keeping the 1.5 `line` border), so rows show through blurred; Compose stays solid `primary`. The bar shrinks to 0.88 (anchored at the bottom, `standard`) while scrolling down the Inbox past the title, or after a tap elsewhere on the screen; scrolling up, returning near the top, switching tabs or touching the bar restores it (the touched control still acts). Reduce Motion: no scale, the shrunk bar dims to 85%. (`DS.Bar`)
 
-**Icons:** SF Symbols, weight `.semibold`, sized as listed (22–26 in bars, 18–20 in buttons, 16 in labels):
+**Bottom fade (Ask only):** `bg` at 0% → 100% by 55% of its height, 190 high (covers the input too), continuing through the home-indicator area. Not hit-testable.
 
-| Use | Symbol |
+**Icons:** the Paper Mail icon set (`Design/Paper-Mail-Icons`, preview in `preview.png`): 24 pt grid, 2 pt round stroke. `Scripts/import_icons.py` turns the SVGs into image sets under `Assets.xcassets/Icons`; re-run it after adding an icon. In code: `PMIcon` (one case per key) and `PMIconView(_:size:style:)`; models that hand icons to views carry a `Glyph` (`.pm(PMIcon)` or a kept `.sf(String)`). Icons are hidden from VoiceOver: the control around them carries the label; menu items use `Label(_:pm:)` so text and icon read as one.
+
+- **Line** (`pm.<key>`, template, tinted by the foreground style): the default. Toolbars, menus, context menus, swipe-action reveals, list and Settings rows, the compose toolbar, the filter tray, the attach panel.
+- **Duotone** (`pm.<key>.duo`, original colors, day and night variants): selected / active states only. The active bottom-bar tab, the filter button while filters are on, the current folder in the account switcher, a selected Aa / attach / camera / photos button in the compose toolbar, onboarding illustrations, empty-state art.
+- Never mix the two styles inside one control.
+
+**Sizes** (`DS.Icon`): bottom-bar tabs 28 · filter circle 30 · compose circle 30 (a Paper Mail icon's drawing fills about 18 of its 24 pt frame, so the bar draws them larger to read like the old 22 / 24 / 26 pt symbols) · swipe reveals and the Message view's bar 28 (kept SF Symbols there, such as Restore, stay 22) · header and icon buttons, sheet rows 26 (kept SF Symbols 20) · switcher folders and the selection bar 24 (kept SF Symbols 18) · Ask examples 18 · inline with text 16 · empty-state art 28. Menu items: the icon is pre-drawn at 26 so it reads like the SF Symbols beside it.
+
+| Group | Keys |
 |---|---|
-| Inbox tab | `tray` |
-| Ask tab / search | `magnifyingglass` |
-| Later tab | `clock` |
-| Today tab | `calendar` |
-| Filter | `slider.horizontal.3` |
-| Compose | `pencil` |
-| Back / chevrons | `chevron.left`, `chevron.right`, `chevron.down` |
-| Archive / Delete | `archivebox`, `trash` |
-| AI label | `sparkles` |
-| Mic | `mic` |
-| Send | `arrow.up` |
-| Add | `plus` |
-| Settings | `gearshape` |
-| Accounts | `person.crop.circle` |
-| Drop actions | `arrow.left`, `arrow.up`, `arrow.down`, `arrow.right` |
-| Done | `checkmark` |
-| Close | `xmark` |
+| Navigate | `inbox` (Mailbox tab), `ask` (Search tab, search fields), `later`, `today`, `compose`, `filter`, `accounts`, `person`, `settings` |
+| Mail actions | `archive`, `delete`, `unread`, `read`, `pin` (Pin / Unpin, favorites), `snooze`, `move`, `unsubscribe`, `reply`, `replyall`, `forward`, `send`, `undo`, `junk`, `mute`, `block`, `more` |
+| Compose | `attach`, `camera`, `photos`, `scan`, `file` (also Drafts), `format` (Aa), `link`, `signature` |
+| AI | `aiwrite` (Write with AI), `sparkle` (AI labels), `summary` (Summary headers), `drop` (Morning Drop), `cleanup` |
+| Categories | `needsreply`, `people`, `bills`, `newsletter`, `promos`, `travel`, `package`, `vip` |
+| System | `bell`, `remind`, `sync` (refresh, pull-to-refresh), `offline`, `lock`, `check` (success, done) |
+
+**Kept as SF Symbols** (`.semibold`): `chevron.left/right/up/down`, `xmark`, `plus`, `minus`, `checkmark` (the small tick in selected rows and the done ticks inside their own circles), the four Morning Drop action arrows (`arrow.left/up/down/right`), and `ProviderLogo`'s `apple.logo`. Notification actions keep SF Symbols (`UNNotificationActionIcon(systemImageName:)` can't take asset images). Symbols the set has no match for stay SF Symbols until it gains one: `mic`, `arrow.up.left` (fill the search field), `pause.circle`, `exclamationmark` / `exclamationmark.circle(.fill)` (errors), `arrow.down.circle` (Not important), `arrow.uturn.backward` (Restore), `tray.and.arrow.down` (Not junk), `tag` / `tag.slash` (labels), `sunrise` / `sofa` (snooze times), `calendar.badge.clock` (Pick…), `xmark.circle.fill` (clear field), `arrow.up.right.square` (opens Safari).
 
 Motion tokens are in C11.
 
@@ -296,21 +311,23 @@ Build these first as reusable SwiftUI views in `DesignSystem/` with previews in 
 |---|---|
 | **IconButton** | 44 circle, `card` fill, `ink` icon 20. Pressed: scale 0.97. Variants: `filled` (`primary` fill, `onPrimary` icon). |
 | **Avatar** | Circle 44/40/36, tint fill by hash, initials (`initials` font, `onTint`). Selected (multi-select): `primary` ring 2 pt + `checkmark` replaces initials. |
-| **Tag** | Capsule, padding 3×10, `micro`. `soft` variant: `soft` fill, `softInk` text. `outline` variant: 1.5 `line` border, `muted` text. Message view uses 4×12 padding and 13 pt. |
+| **Tag** | Capsule, padding 4×8, `micro`. `soft` variant: `soft` fill, `softInk` text. `outline` variant: 1.5 `line` border, `muted` text. Message view uses 4×12 padding and 13 pt. |
 | **Chip** (selectable) | Capsule 44 high, padding 0×16, `body` ExtraBold. Off: `card` fill, 1.5 `line` border, `ink` text. On: `ink` fill and border, `bg` text. `aria-pressed` → `.accessibilityAddTraits(.isSelected)`. |
 | **CountBadge** | Capsule min 28×28 (32 in switcher), padding 0×6, 13 pt ExtraBold. Default `soft`/`softInk`; selected `primary`/`onPrimary`. |
 | **PrimaryButton** | Capsule 56 (L) or 48 (M), `primary` fill, `onPrimary` text 16/15 ExtraBold. |
 | **OnPrimaryButton** (inside a hero card) | Capsule 48/40, `onPrimary` fill, `primaryDeep` text. Secondary: `onPrimarySoft` fill, `onPrimary` text. |
 | **OutlineButton** | Capsule 44, 1.5 `line` border (or 2 `primary` for Unsubscribe), transparent fill. |
-| **SearchField** | 50 high capsule, `card`, padding 0×18, `magnifyingglass` 20 `muted`, gap 10, placeholder "Search all mail" Bitter 16 `muted`. |
-| **MessageRow** | Card `r24`, `card` fill, padding 14×16, HStack gap 12, top-aligned. Avatar 44. VStack gap 2: [sender `bodyStrong` 1 line … time `caption` SemiBold `muted`], subject `label` SemiBold 1 line, snippet `caption` `muted` 1 line, tag row (margin-top 4, gap 6: category Tag soft + account Tag outline). Rows stacked with gap 8. Unread: 8 pt `primary` dot left of sender name and sender in ExtraBold; read: sender Bold. |
-| **HeroCard** | `r30`, `primary` fill, `onPrimary` text, padding 20/20/18, VStack gap 14. |
-| **BottomBar** | HStack gap 8, insets 16 left/right, sits on the bottom safe area. [FilterButton 64 circle, `card`, 1.5 `line`, `slider.horizontal.3` 24, `ink`; active-count badge: min 24×24 capsule, `primary`, 12 pt ExtraBold `onPrimary`, 2 pt `bg` ring, offset top −2 / right −2] [TabPill: flex, 64 high capsule, `card`, 1.5 `line`, padding 0×4, 4 items spaced around; item 48 circle; active item `soft` fill + `softInk` icon; inactive `muted` icon 22] [ComposeButton 64 circle `primary`, `pencil` 26 `onPrimary`]. Hidden on Message, Cleanup, Settings, Morning Drop, Compose. |
-| **FloatingSheet** | Custom sheet: inset 8 from screen edges (left, right, bottom), `r36`, `bg` fill; `scrim` behind; grabber 40×5 `line` capsule centered, 12 from top. Title `heading`. Use `.sheet` + `.presentationBackground(.clear)` and draw the inset card yourself, or a custom overlay; it must look floating, not edge-to-edge. |
+| **SearchField** | 50 high capsule, `card`, padding 0×16, `magnifyingglass` 20 `muted`, gap 12, placeholder "Search all mail" Bitter 16 `muted`. |
+| **MessageRow** | Card `r24`, `card` fill, padding 12×16, HStack gap 12, top-aligned. Avatar 44. VStack gap 0 (the line heights space the lines): [sender `bodyStrong` 1 line … time `caption` SemiBold `muted`], subject `label` SemiBold 1 line, snippet `caption` `muted` 1 line, tag row (margin-top 8, gap 8: category Tag soft + account Tag outline). Rows stacked with gap 8. Unread: 8 pt `primary` dot left of sender name and sender in ExtraBold; read: sender Bold. |
+| **HeroCard** | `r30`, `primary` fill, `onPrimary` text, padding 24, VStack gap 16. Summary variant: `r28`, padding 16, gap 8. |
+| **BottomBar** | HStack gap 8, insets 16 left/right, sits on the bottom safe area. [FilterButton 64 circle, `card`, 1.5 `line`, `slider.horizontal.3` 24, `ink`; active-count badge: min 24×24 capsule, `primary`, 12 pt ExtraBold `onPrimary`, 2 pt `bg` ring, offset top −2 / right −2] [TabPill: hugs its items (Dec 10), centered between Filter and Compose, 64 high capsule, `card`, 1.5 `line`, padding 0×4, 2 items (Mailbox, Search), each a 64 pt slot; item 48 circle; active item `soft` fill + `softInk` icon; inactive `muted` icon 22] [ComposeButton 64 circle `primary`, `pencil` 26 `onPrimary`]. Hidden on Message, Cleanup, Settings, Morning Drop, Compose. |
+| **Sheet** | Native `.sheet` (Move, Snooze, Cleanup review): `.presentationDetents([.medium, .large])`, system grabber, `.presentationCornerRadius(36)`, `.presentationBackground(.ultraThinMaterial)`, content inset `sheet` (24 top, 16). Title `heading`; the primary button sits last, in the thumb zone. (`dsSheetPresentation()`) |
+| **FloatingSheet** | Only the Filter tray (it grows out of the filter button, C2.1). Custom sheet: inset 8 from screen edges (left, right, bottom), `r36`, `bg` fill; `scrim` behind; grabber 40×5 `line` capsule centered, 12 from top. Title `heading`. Use `.sheet` + `.presentationBackground(.clear)` and draw the inset card yourself, or a custom overlay; it must look floating, not edge-to-edge. |
 | **SegmentedControl** | Track `sunken`, padding 4, gap 4, radius `r26`/`r28`. Items: capsules 44/48 high, equal width; active `ink` fill + `bg` text; inactive clear + `muted` text; Bitter ExtraBold 13 (Cleanup) / 15 (Settings). |
-| **SettingsGroup** | `card` fill `r28` padding 6. Rows min 52–56, `r22`, padding 0×12/16, HStack gap 12, trailing value `label` `muted` + `chevron.right` 18 `muted`. Group label above: 14 ExtraBold `muted`, 6 pt left inset, 8 pt gap. |
-| **Toast** | Capsule, `ink` fill, `bg` text 15 Bold, padding 12×18, 12 above the bottom bar, centered. "Archived · Undo" where Undo is `soft`-colored ExtraBold. 5 s (10 s for bulk). |
-| **Menu** (avatar menu) | Anchored 106 from the top, 20 from the right, width 236, padding 8, `r26`, `card`, 1.5 `line`. Items 48 high, `r18`, padding 0×14, icon 20 + `bodyStrong` (700). |
+| **SettingsGroup** | `card` fill `r28` padding 4. Rows min 52–56, `r24`, padding 0×12, HStack gap 12, trailing value `label` `muted` + `chevron.right` 18 `muted`. Group label above: 14 ExtraBold `muted`, 16 pt left inset (lines up with the row text), 8 pt gap. Groups sit 24 apart; a note under a group sits 8 below it. |
+| **Toast** | Capsule, `ink` fill, `bg` text 15 Bold, padding 12×16, gap 8, 12 above the bottom bar, centered. "Archived · Undo" where Undo is `soft`-colored ExtraBold. 5 s (10 s for bulk). |
+| **Menu** (avatar menu) | Native SwiftUI `Menu` anchored to the avatar button, fixed order: Cleanup (`archivebox`, subtitle "1,206 to clear" when there's something to clear), Settings (`gearshape`). (`AvatarMenu`) |
+| **Navigation bar** (pushed screens) | System bar, no background or visible title: native Back button and edge swipe, tinted by `AccentColor` (= `primary`). The screen draws its `pageTitle` title below (page-title grid, B5); once it scrolls away a `cardTitle` copy fades into the bar's center. Message hides the bar (its header pill holds Back). (`ScreenHeader`) |
 | **Widget** | See C3.1. |
 
 ---
@@ -319,20 +336,27 @@ Build these first as reusable SwiftUI views in `DesignSystem/` with previews in 
 
 Each screen lists its blocks top to bottom. Screenshot names are in `screens/`.
 
+**Page-title grid (Dec 10, Dan; strict).** Every page title, on tabs (Inbox, Ask, parked Later/Today) and pushed screens (Settings, Cleanup), follows one grid so titles sit on the same line from screen to screen:
+- Title in `pageTitle` (= `displayL`, Archivo Black 40/40, −1), one line (scales down to 0.6 to fit), in a **44 pt row** starting at safe area + 8. The Inbox title row is the AccountSwitcher's 44 pt button; everywhere else `PageTitleText`.
+- At most one secondary line, **under** the title, 4 pt below: `pageSubline` (Bitter Bold 16) `muted`. Never above the title. (Inbox: "24 unread · Thu, Dec 10"; Ask: "your inbox anything, or just search"; Inbox multi-select: "Select all in view" in `link`.)
+- Trailing items (avatar, Done, Clear) align to the title row, not the bottom of the block.
+- Titles are sentence case ("All mail", not "All Mail"), like every other label in the app.
+- Code: `PageTitleText`, `PageSublineText`, `TabTitle`, `ScreenHeader` (`Shared.swift`); tokens `DS.TextStyle.pageTitle` / `pageSubline`. Verified on the iPhone 18 Pro Max simulator: "All mail" and "Ask" start on the same pixel row, as do their sublines.
+
 ### Inbox (`01-inbox-day.png`, `01-inbox-night.png`)
 
-1. **Header row** (bottom-aligned, space-between): left VStack gap 4: subline `caption`-14 SemiBold `muted` "24 unread · Mon, Dec 7" (unread count of the current view; numbers roll on change); **AccountSwitcher** title: current view name in `displayL` + 32 pt `card` circle with `chevron.down` 18 (heavy), gap 8, min height 44. Tapping it unfolds the account dropdown in place (see "Account switcher dropdown" below and C2.2). Right: avatar button 44, `primary` fill, "DM" initials → avatar Menu (Cleanup with count badge, Settings).
-2. **SearchField** (tap → switch to Ask tab with keyboard up).
-3. **Widget shelf** (C3). Default page 1 = **Needs you (wide)**, which is the green HeroCard in the mockup: `sparkles` 18 + "Sorted 38 new emails overnight" 14 SemiBold; headline `titleS` "4 need you today"; chips row (`onPrimarySoft`, padding 7×14, 14 Bold): "2 to reply", "1 bill due", "1 to sign"; **OnPrimaryButton** 48 "Start Morning Drop" + inline CountBadge "5 cards" (`soft`). The button reads "Resume Morning Drop · 7 left" mid-session and disappears when there is nothing to triage.
+1. **Header row** (top-aligned to the title row, space-between; page-title grid below): left VStack gap 4: **AccountSwitcher** title first, then the subline `pageSubline` `muted` "24 unread · Mon, Dec 7" under it (unread count of the current view; numbers roll on change; moved under the title Dec 10). AccountSwitcher title: current view name in `displayL` + 32 pt `card` circle with `chevron.down` 18 (heavy), gap 8, min height 44. Tapping it unfolds the account dropdown in place (see "Account switcher dropdown" below and C2.2). Right: avatar button 44, `primary` fill, "DM" initials → avatar Menu (Cleanup with count badge, Settings).
+2. ~~SearchField~~ removed Dec 10 (Dan): it duplicated the Search tab, which opens Ask with the keyboard up. The shelf now sits right under the title. (The SearchField component stays in the design system.)
+3. **Widget shelf** (C3). Default page 1 = **Needs you (wide)**, which is the green HeroCard in the mockup: `sparkles` 18 + "Sorted 38 new emails overnight" 14 SemiBold; headline `titleS` "4 need you today"; chips row (`onPrimarySoft`, padding 8×12, 14 Bold): "2 to reply", "1 bill due", "1 to sign"; **OnPrimaryButton** 48 "Start Morning Drop" + inline CountBadge "5 cards" (`soft`). The button reads "Resume Morning Drop · 7 left" mid-session and disappears when there is nothing to triage.
 4. **Section header**: "Priority" `section` + "See all" `link` 14 Bold.
-5. **Message list** (MessageRow, gap 8), scrolls under the bottom bar with the bottom fade. When filters are active, a chip row of active filters ("Unread ×") sits between the search field and the shelf.
+5. **Message list** (MessageRow, gap 8), scrolls under the bottom bar with the bottom fade. When filters are active, a chip row of active filters ("Unread ×") sits between the title and the shelf.
 6. **BottomBar** with Inbox active.
 
 ### Account switcher dropdown (replaces `04-account-switcher-*.png`)
-An inline dropdown that grows out of the Inbox title; no sheet. Panel: anchored to the title's top-leading corner, width = screen − 40, `card`, `r30`, 1.5 `line`, padding 8. Rows (current first): min 60, `r22`, padding 0×12, gap 12: AccountBadge 36, name in Archivo Black (24 pt), CountBadge 32; current row `soft` + `checkmark` 16 `softInk`; a trailing expander (`chevron.down` in a 32 `bg` circle, 44 target) unfolds that mailbox's folders under its row; favorite folders sit under their mailbox as 48 pt rows. "Manage accounts" row (48, `link`, `gearshape` 16, Bitter ExtraBold 15) 6 pt below. Content below the header dims under `scrim`, scales to 0.96 and blurs 2 pt (C11 speed rules). The `04-account-switcher` PNGs show the retired sheet; C2.2 wins. Full behavior in C2.2.
+An inline dropdown that grows out of the Inbox title; no sheet. Panel: anchored to the title's top-leading corner, width = screen − 40, `card`, `r30`, 1.5 `line`, padding 8. Rows (current first): min 60, `r22`, padding 0×12, gap 12: AccountBadge 36, name in Archivo Black (24 pt), CountBadge 32; current row `soft` with a 1.5 `primary` border (no checkmark; the highlight is the selection mark); an unfolded mailbox's folders start 6 below its row, so two highlighted rows never touch; a trailing expander (`chevron.down` in a 32 `bg` circle, 44 target) unfolds that mailbox's folders under its row; favorite folders sit under their mailbox as 48 pt rows. "Manage accounts" row (48, `link`, `gearshape` 16, Bitter ExtraBold 15) 6 pt below. Content below the header dims under `scrim`, scales to 0.96 and blurs 2 pt (C11 speed rules). The `04-account-switcher` PNGs show the retired sheet; C2.2 wins. Full behavior in C2.2.
 
 ### Filter tray (`03-filter-tray-*.png`)
-FloatingSheet, padding 12/20/20, gap 16. Header: "Filter and sort" `heading` + Reset (44 capsule, `card`, `link` 14 ExtraBold). Five groups, each: label 14 ExtraBold `muted`, gap 8, one horizontally scrolling row of Chips bleeding to the sheet edges (content inset 20): Sort by (Newest*, Priority, Oldest, Sender), Show only (Unread, Attachments, Pinned, VIPs), Accounts (Gmail, iCloud, Outlook), Category (Needs you, People, Bills, Receipts, Newsletters, Promos), Date (Any time*, Today, This week, This month). (*) = single-select default. PrimaryButton L "Show 24 emails" with the live count.
+FloatingSheet, padding 12/20/20, gap 16. Header: "Filter and sort" `heading` + Reset (44 capsule, `card`, `link` 14 ExtraBold). Five groups, each: label 14 ExtraBold `muted`, gap 8, one horizontally scrolling row of Chips bleeding to the sheet edges (content inset 16). **Three choices up front** (Dec 9, "three choices" rule). A round + (32 circle, 44 touch) at the end of each group's label line unfolds a second row with the finer choices. Sort by (Newest*, Priority, Oldest · More: Sender, Unread first), Show only (Unread, Attachments, VIPs · More: Pinned, High priority), Accounts (the first 3 accounts; More only past 3), Category (Needs you, People, Bills · More: To reply, To pay, To sign, Receipts, Newsletters, Promos), Date (Any time*, Today, This week · More: Yesterday, This month, Before this month). (*) = single-select default. PrimaryButton L "Show 24 emails" with the live count.
 
 ### Message (`message-view-mockup.png`; replaces `02-message-*.png`)
 The email is shown exactly as it was sent (its own HTML, images, fonts, colors and layout, never restyled) under our own floating chrome: a header pill at the top and an action bar at the bottom. No tab bar. At rest the email sits slightly inset with barely rounded corners; scrolling grows it to full edge-to-edge width. All values are points relative to the safe area.
@@ -352,20 +376,20 @@ The email is shown exactly as it was sent (its own HTML, images, fonts, colors a
 **Loading:** until the HTML has rendered and been fitted, a rounded placeholder (`card`, skeleton lines) sits where the email will be (it gets the same 14 inset and radius 10); the email then fades in over 150 ms. **Error** (body didn't download): inside the placeholder, "This email didn't load" (Bitter ExtraBold 16) and a "Try again" `primary` capsule.
 
 ### Ask (`05-ask-*.png`)
-Gap 14. 1) subline "Searches Gmail, iCloud and Outlook" + "Ask" `displayXL`. 2) Question bubble: trailing-aligned, max width 290, padding 14×18, `r24`, `ink` fill, `bg` text 16 SemiBold/22.4. 3) **Answer card**: `card` `r30`, padding 18, gap 12: `sparkles` 16 + "Answer from 1 email" 13 ExtraBold `link`; answer `titleM`; explanation 15 `muted` /22.5; **source chip** (`sunkenSoft` `r22`, padding 10×12, gap 12: Avatar 40, subject 14 ExtraBold 1 line + meta 13 `muted` "Gmail · Dec 2", `chevron.right` 18 `muted`); actions: PrimaryButton S 44 ("Remind me Jan 15"), OutlineButton 44 "Open email". 4) "Try asking" label (14 ExtraBold `muted`) + prompt buttons (min 44, `r22`, `card`, padding 10×16, leading text 14 Bold). 5) **Ask input** fixed 100 above the bottom (just above the bar): 56 capsule `card` with 2 pt `primary` border, padding 0×8/0×18, placeholder "Ask your inbox anything" 16, mic button 40 circle `soft`/`softInk`. 6) BottomBar, Ask active. Bottom fade 190.
+Gap 14. 1) "Ask" `pageTitle` (page-title grid), with the line under it finishing the sentence: "your inbox anything, or just search", Bitter Bold 16 `muted`, 4 pt below (Dec 10, Dan; replaces the "Searches Gmail, iCloud and Outlook" subline). **Empty state** (nothing asked, nothing typed): one **"Things you can ask" card** (`card` `r30`, padding 16, gap 8; header `sparkles` 16 `link` + "Things you can ask" `cardTitle`) with four rows, one per Ask power, divided by `line` hairlines inset past the icon: icon 40 circle `soft`/`softInk` 18 · question 14 Bold `ink` + hint `caption` `muted` · trailing `arrow.up.left` 16 `muted`. Rows: registration date ("Finds the date inside a notice"), Amazon total ("Adds up receipts, after refunds"), package ("Tracks orders across accounts"), "uber receipts" ("Or type a few words to search"). Tapping a row fills the input (not sent) and the card fades out; it returns when the input is cleared. Until M7 the examples are fixed (TODO(spec): build from recent mail). With the keyboard up, the bottom fade shrinks to the input band (input height + 32) so it doesn't wash out the card. 2) Question bubble: trailing-aligned, max width 290, padding 14×18, `r24`, `ink` fill, `bg` text 16 SemiBold/22.4. 3) **Answer card**: `card` `r30`, padding 18, gap 12: `sparkles` 16 + "Answer from 1 email" 13 ExtraBold `link`; answer `titleM`; explanation 15 `muted` /22.5; **source chip** (`sunkenSoft` `r22`, padding 10×12, gap 12: Avatar 40, subject 14 ExtraBold 1 line + meta 13 `muted` "Gmail · Dec 2", `chevron.right` 18 `muted`); actions: PrimaryButton S 44 ("Remind me Jan 15"), OutlineButton 44 "Open email". 4) "Try asking" label (14 ExtraBold `muted`) + prompt buttons (min 44, `r22`, `card`, padding 10×16, leading text 14 Bold). 5) **Ask input** fixed 100 above the bottom (just above the bar): 56 capsule `card` with 2 pt `primary` border, padding 0×8/0×18, placeholder "Ask or search…" 16 (Dec 10), mic button 40 circle `soft`/`softInk`. **Collapse button** (Dec 10, Dan): while the input is focused, a 56 circle (`card`, 1.5 `line`, `chevron.down` 18 `ink`) sits left of the input, 8 apart; tap puts the keyboard away and the bottom bar returns, so you can switch tabs or just read. It scales in from 0.6 with a fade and leaves the same way (`standard`). VoiceOver: "Hide keyboard". Tapping empty space or scrolling still dismisses too. 6) BottomBar, Ask active. Bottom fade 190.
 
 ### Morning Drop (`06-morning-drop-*.png`)
 Full screen, no tab bar. Padding top (safe area + 8) / 20 sides / 32 bottom, gap 16. 1) Header: close IconButton (`xmark`), centered "Morning Drop" `section`, counter capsule 44 high `card` "1 of 5" 14 ExtraBold. 2) Progress: 8 high capsule `sunken`, `primary` fill = done ÷ total. 3) **Card stack** (fills remaining space): two cards peek behind (inset 12 and 24 from the sides, offset 16 and 32 down, `stack1`/`stack2`, `r36`). Top card: `card`, 1.5 `line`, `r36`, padding 22, gap 14: Avatar 44 + sender `bodyStrong` + "Gmail · 6:02 AM" `caption` `muted`; subject `titleS`; summary `bodyL` (1.55); **Suggestion box** pinned to the card bottom: `soft` `r24`, padding 14×16, gap 6, `softInk`: `sparkles` + "Suggested: Archive" 15 ExtraBold; reason 14/19.6. 4) **Action row**: 4 equal columns, gap 8, 8 above: circle 64, `card` + 1.5 `line` (suggested: `primary` fill, `onPrimary` icon), arrow icon 24; label under (gap 6) 13 ExtraBold: Archive, Snooze, Reply, Keep. **Done state** (replaces 3–4, centered, gap 18): 104 circle `primary` + `checkmark` 52; "All clear" `displayXL`; "5 emails in 1:48" 17 SemiBold `muted`; 4 tally tiles (grid gap 8, `card` `r24`, padding 14×4: number `titleS`, label 13 Bold `muted`: Archived, Kept, Snoozed, Replied); streak capsule `soft` padding 8×16 15 ExtraBold "6-day streak"; PrimaryButton L "Back to inbox". (The mockup's "Run it again" link is prototype-only; don't build it.)
 
 ### Cleanup (`07-cleanup-*.png`)
-Pushed from the avatar menu; back button; no tab bar. Gap 16. 1) back IconButton, gap 10, "Cleanup" `displayXL`. 2) **Count card**: HeroCard padding 20 gap 14: "1,206" `displayNum`; "emails you can clear, from 31 senders you never open" 15 SemiBold; two OnPrimaryButtons 48, equal width, gap 8: "Archive all" (filled), "Review first" (secondary). 3) SegmentedControl: Subscriptions / Old promos / Large. 4) **Sender rows**: `card` `r24`, padding 12/12/12/14, gap 12: Avatar 44 (14 pt initials), name `bodyStrong` 1 line + meta `caption` `muted` ("212 emails · never opened", may wrap to 2 lines), Unsubscribe OutlineButton (44, 2 pt `primary`, `primary`/night `link` text 14 ExtraBold). Done state: `soft` fill, `softInk` text "Unsubscribed", no border.
+Pushed from the avatar menu; system Back (navigation bar); no tab bar. Gap 16. 1) "Cleanup" `pageTitle`. 2) **Count card**: HeroCard padding 24 gap 16: "1,206" `displayNum`; "emails you can clear, from 31 senders you never open" 15 SemiBold; two OnPrimaryButtons 48, equal width, gap 8: "Archive all" (filled), "Review first" (secondary). 3) SegmentedControl: Subscriptions / Old promos / Large. 4) **Sender rows**: `card` `r24`, padding 12/16/12/12, gap 12: Avatar 44 (14 pt initials), name `bodyStrong` 1 line + meta `caption` `muted` ("212 emails · never opened", may wrap to 2 lines), Unsubscribe OutlineButton (44, 2 pt `primary`, `primary`/night `link` text 14 ExtraBold). Done state: `soft` fill, `softInk` text "Unsubscribed", no border.
 
 ### Settings (`08-settings-*.png`)
-Pushed from the avatar menu; no tab bar. Gap 16. Back + "Settings" `displayXL`. Sections: **Appearance**: SegmentedControl 48 high, `r28`: System / Day / Night (default System); applies instantly app-wide. **Accounts**: SettingsGroup rows with account badge 36, name 16 ExtraBold, label 13 `muted`, chevron; last row "+ Add account" (36 `soft` circle with `plus`, `link` 16 ExtraBold). **Inbox**: rows Swipe actions ("Archive, Read"), Widgets ("2 squares"), Notifications ("Priority only"), AI sorting ("On"), Morning Drop (nudge time). Each opens a detail screen using SettingsGroup rows and Chips.
+Pushed from the avatar menu; no tab bar. Groups 24 apart. System Back + "Settings" `pageTitle`. Sections: **Appearance**: SegmentedControl 48 high, `r28`: System / Day / Night (default System); applies instantly app-wide. **Accounts**: SettingsGroup rows with account badge 36 (provider logo), name 16 ExtraBold, label 13 `muted`, chevron; last row "+ Add account" (36 `soft` circle with `plus`, `link` 16 ExtraBold). **Inbox**: rows Swipe actions ("Archive, Read / Unread"; opens the two-choice page, C4.2), Widgets ("2 pages", or "Hidden" once the last page is removed; C3.6), Notifications ("Priority only"), AI sorting ("On"), Morning Drop (nudge time). Each opens a detail screen using SettingsGroup rows and Chips. **Add account → iCloud** (M4) pushes a page of its own, since Apple has no sign-in page for other mail apps: a SettingsGroup "Your iCloud Mail" with the address and app-specific password as 52-high field rows, a note that it's an app-specific password kept encrypted on the server, an "Open Apple Account" row (account.apple.com) with how to make one, and PrimaryButton "Connect iCloud" (disabled until both are filled; "Connecting…" while the server checks). A refused password shows the server's message as an error toast. "Sign in to iCloud again" opens the same page with the address fixed. Gmail and Outlook use their provider's page in a browser sheet. TODO(spec): no mockup for the iCloud page.
 
 ### Later and Today (not mocked yet; build with the same components)
-- **Later**: `displayXL` "Later"; SegmentedControl Waiting on / Snoozed / Pinned; MessageRows. "Waiting on" rows show "No reply in 4 days" as the tag and a "Nudge" OnPrimary-style capsule that opens a drafted follow-up.
-- **Today**: `displayXL` "Today"; one card per event (`card` `r24`, padding 14×16): time in Archivo 16, title `bodyStrong`, source account Tag; invites get Accept (PrimaryButton S) and Decline (OutlineButton) inline. Read-only otherwise. Flag both screens for Dan's review before polishing.
+- **Later**: `pageTitle` "Later"; SegmentedControl Waiting on / Snoozed / Pinned; MessageRows. "Waiting on" rows show "No reply in 4 days" as the tag and a "Nudge" OnPrimary-style capsule that opens a drafted follow-up.
+- **Today**: `pageTitle` "Today"; one card per event (`card` `r24`, padding 14×16): time in Archivo 16, title `bodyStrong`, source account Tag; invites get Accept (PrimaryButton S) and Decline (OutlineButton) inline. Read-only otherwise. Flag both screens for Dan's review before polishing.
 
 ---
 
@@ -384,7 +408,9 @@ Pushed from the avatar menu; no tab bar. Gap 16. Back + "Settings" `displayXL`. 
 
 ## C2. Screen map
 
-Bottom bar, left to right: **[Filter]  [ Inbox · Ask · Later · Today ]  [Compose]**
+Bottom bar, left to right: **[Filter]  [ Mailbox · Search ]  [Compose]**
+
+**Dec 10 (Dan):** the bar carries only Mailbox and Search. Later and Today are parked, not deleted: their views stay in `Screens/LaterToday/`, unwired. Snoozed mail is reached from the switcher's Snoozed folder, pinned mail from Starred. The Later/Today branches below describe the parked screens.
 
 ```
 Filter button (round, left)  → opens the Filter tray (C2.1)
@@ -394,13 +420,13 @@ Tab bar (floating pill)
 │   ├── Title = account switcher ("All mail ▾", "Gmail ▾"…)
 │   ├── AI "needs you today" card ──"Start Morning Drop"──▶ Morning Drop (C10)
 │   └── Message list ──tap──▶ Message view
-├── Ask        ("Ask your inbox": search plus direct answers across all three accounts; C9)
-├── Later      (snoozed, pinned, and sent mail waiting on a reply, with AI nudges: "No reply from Marcus in 4 days")
-└── Today      (today's meetings and invites pulled from mail across accounts; accept/decline inline)
+├── Ask        (Search tab; "Ask your inbox": search plus direct answers across all three accounts; C9)
+├── (parked) Later (snoozed, pinned, and sent mail waiting on a reply, with AI nudges: "No reply from Marcus in 4 days")
+└── (parked) Today (today's meetings and invites pulled from mail across accounts; accept/decline inline)
 Compose button (round, right)
 
-Avatar button (top right of Inbox) → menu
-├── Cleanup    (badge shows clearable count) ──▶ Cleanup screen (pushed, back button, no tab bar)
+Avatar button (top right of Inbox) → native Menu
+├── Cleanup    (subtitle shows clearable count) ──▶ Cleanup screen (pushed, back button, no tab bar)
 └── Settings   (Appearance: System / Day / Night, accounts, swipe actions, widgets, notifications, AI)
 ```
 
@@ -415,16 +441,17 @@ The filter button sits at the bottom-left of every list screen (Inbox, Search re
 
 | Part | Behavior |
 |---|---|
-| **Trigger** | Tap filter button → bottom sheet rises (spring, `standard`). Also: swipe up from the filter button. |
+| **Trigger** | Tap filter button → the button's circle grows into the tray: a clip morphs from the button's frame (radius 32) to the floating card (`r36`), and closing folds it back the same way. Inside the clip, bottom to top: a `card` fill, the tray, the button's icon; plus the button's 1.5 `line` hairline drawn inside the outline. Opening, the icon and hairline fade off and the tray fades in over the fill; closing, the tray fades off first (`DS.Tray.copyFade`, 0.12 s ease-out), so what shrinks is the button itself and it lands looking like the button (its glass renders within a few levels of `card`). The morph runs on `DS.Tray.morph` (smooth spring, 0.42 s, no overshoot; `morphFrequent` 0.32 s after 2 opens), so it eases into the button and stops there. Every layer (clip, fill, hairline, icon) is drawn from one progress value per frame: an animatable clip shape runs on its own track and trailed the hairline by several frames (Dec 10 fix). The real filter button hides, instantly, while the tray covers it (open or folding back) and reappears the moment the fold lands; it pulses (`pulse`) right then, never earlier, and its count badge rolls to the new number (`.numericText()`). Placement: the button's frame is recorded only at rest (bar full size, tray closed); the card's own global frame is measured on the card (outside its drag offset), so the fold lands on the button exactly; the sheet layer is held at full screen by an empty view, so the card's place never shifts as the scrim comes and goes (it used to jump by the bar's inset). The tray stays mounted while closed, so opening needs no layout. Chips pulse (`pulse`) with a `.selection` haptic when turned on; "Show N emails" gives `.success` and the filter button pulses as the tray lands in it. Reduce Motion: cross-fade. Also: swipe up from the filter button. |
 | **Badge** | When anything is active, the button shows a green count badge (e.g. "3"). This is how you know a filtered view isn't your whole inbox. |
-| **Sort by** (pick one) | Newest · Priority · Oldest · Sender |
-| **Show only** (pick any) | Unread · Attachments · Pinned · VIPs |
-| **Accounts** (pick any) | Gmail · iCloud · Outlook (none picked = all; picking here overrides the title switcher, which then reads "2 accounts ▾") |
-| **Category** (pick any) | Needs you · People · Bills · Receipts · Newsletters · Promos |
-| **Date** (pick one) | Any time · Today · This week · This month |
+| **Three, then +** | Each group shows 3 choices. A **+** at the trailing end of its label line (32 `card` circle, 1.5 `line`, `plus` 16 Bold `ink`; 44 touch) unfolds a second chip row under the first with the group's finer choices (`standard`; the row fades in from 8 pt above; the card grows upward). Open, the + turns 45° into × on an `ink` fill. One group open at a time, so the tray stays one screen tall. Closed with a finer choice turned on, the + fills `primary` (the filter badge's green) so it's never invisible. `.selection` haptic. Every open of the tray starts with all groups folded. A group with 3 or fewer choices has no +. |
+| **Sort by** (pick one) | Newest · Priority · Oldest · More: Sender · Unread first |
+| **Show only** (pick any) | Unread · Attachments · VIPs · More: Pinned · High priority (urgent or high) |
+| **Accounts** (pick any) | Gmail · iCloud · Outlook (none picked = all; picking here overrides the title switcher, which then reads "2 accounts ▾"). More appears only with a 4th account. |
+| **Category** (pick any) | Needs you · People · Bills · More: To reply · To pay · To sign · Receipts · Newsletters · Promos ("To …" narrow Needs you to one action) |
+| **Date** (pick one) | Any time · Today · This week · More: Yesterday · This month · Before this month |
 | **Live count** | The main button reads "Show 9 emails" and updates as you tap chips, so you never apply a filter that returns nothing. If the count hits 0, the button reads "No emails match" and is disabled. |
 | **Reset** | Clears everything back to Newest / Any time. Undo toast. |
-| **Dismiss** | Tap main button, tap the dimmed background, or swipe the sheet down. All three keep the filters. |
+| **Dismiss** | Tap main button, tap the dimmed background, or swipe the sheet down. All three keep the filters. The swipe follows the finger 1:1 from where it lands (no jump when the drag is recognized); past 120 pt, or flicked past 300 pt, it folds back into the button on the same spring as the close, so it never bounces up first (`DS.Sheet`). |
 | **Persistence** | Filters stay until you clear them or re-tap the active tab twice. When filters are on, a slim chip row appears under the Inbox title ("Unread × · Bills ×") so you can remove one without reopening the tray. |
 | **Long press filter button** | Saved filters: "Work accounts unread", "Bills this month", etc. Save the current filter from the tray with a "Save as…" link (v1.1). |
 | **Rows scroll sideways** | Each chip row scrolls horizontally, so the tray stays ~600 pt tall regardless of option count. |
@@ -438,7 +465,7 @@ Built for more than three accounts (e.g. two Gmails plus work Outlook), so it ca
 **Open panel layout**
 - Anchored to the title's top-leading corner. Width = screen width − 40 (20 pt side insets). `card` fill, `r30` (.continuous), 1.5 pt `line` border, padding 8, no shadow.
 - Rows: the current mailbox first, then the rest in account order (All mail, then each connected account in connection order; data-driven, any number, two of the same provider allowed). The order is fixed from the moment the panel opens until it next opens.
-- Row: min height 60, `r22`, horizontal padding 12, HStack gap 12: AccountBadge 36 (account color; All mail shows the account count, accounts "G" / "i" / "O"), name in Archivo Black (the title's 40 pt Text drawn at 0.6 = 24 pt), trailing CountBadge (unread), or a "Sign in again" outline Tag when the account needs it. Current row: `soft` fill + `checkmark` 16 `softInk` before the count (count `primary`).
+- Row: min height 60, `r22`, horizontal padding 12, HStack gap 12: AccountBadge 36 (All mail: `primary` with the account count; accounts: their provider logo, B1), name in Archivo Black (the title's 40 pt Text drawn at 0.6 = 24 pt), trailing CountBadge (unread), or a "Sign in again" outline Tag when the account needs it. Current row: `soft` fill + `checkmark` 16 `softInk` before the count (count `primary`).
 - **Split row.** Tapping the row opens that mailbox's Inbox. A trailing expander (32 pt `bg` circle, 44 × 60 target) unfolds the mailbox's **folders** directly under its row; long-pressing the row (0.4 s) does the same. One mailbox is unfolded at a time.
 - **Expanders** (mailbox rows and parent labels) all follow the title chevron: `chevron.down` while folded, rotating 180° to point up while open, on the same spring as the unfold. Reduce Motion: the rotation snaps with the 150 ms cross-fade.
 - **Favorites.** Under each mailbox, its favorite folders: 48 pt rows indented 16, folder icon, name at 0.45 (18 pt), count. Tap opens the folder; context menu "Remove from favorites".
@@ -453,6 +480,7 @@ Built for more than three accounts (e.g. two Gmails plus work Outlook), so it ca
 - An account then shows a "Labels" GroupLabel and its Gmail labels as a tree (child labels "Work/Clients" indent 16 per level; a parent gets a chevron that folds its children). Last row "+ New label" (`link`).
 - Long lists scroll inside the card; the card stops 120 pt above the bottom of the screen (measured from where the title sits). Swipe up to close works whenever the rows don't scroll.
 - Context menu on a folder: Add to / Remove from favorites (not on Inbox). On a label also: New label inside…, Rename… (children move with it), Delete label (confirmation: "Its mail stays in your other folders. Labels inside it stay too."). System folders can't be renamed or deleted. Name clashes show "A label with that name already exists".
+- Outlook and iCloud have folders, not labels: the same rows read "Folders", "+ New folder", "New folder inside…", "Delete folder". Delete confirmations: Outlook "Outlook moves it, the folders inside it and their mail to Deleted Items."; iCloud "iCloud only deletes an empty folder. Move its mail out first." (a non-empty one is refused with that message). Move's "New label" reads "New folder" for them too.
 - Loading labels: spinner + "Loading labels"; failure: the error + "Try again".
 - Picking a folder: its row name flies into the title (the title becomes "Sent", the subline "Gmail · 12 unread" / "All mail · 3 drafts"); Inbox shows the mailbox name instead, so it cross-fades. The panel reopens with that mailbox unfolded while a non-Inbox folder is showing.
 
@@ -549,13 +577,31 @@ When a message the AI rates **priority = urgent** arrives:
 |---|---|
 | Loading | Rounded skeleton blocks in the widget's own shape, no spinner |
 | Normal | Data |
-| All clear | Positive empty message, e.g. "Nothing needs you" with a check; card turns soft green |
+| All clear | Positive empty message, e.g. "Nothing needs you" with a check; the card turns fernwood (B1 accents) |
 | Stale (sync > 15 min old) | Small "Updated 20 min ago" line; tap refreshes |
 | Error (account disconnected) | "Gmail needs you to sign in again" + Reconnect button |
 
 *Later:* the same widget definitions can power iOS Home Screen / Lock Screen widgets via WidgetKit.
 
 ---
+
+### C3.6 Widgets pane and signature widgets (Dec 10, Dan)
+
+**Shelf model.** `ShelfLayout` (stored as JSON in `Prefs.shelfLayout`): 1 to 3 pages, each `.wide(widget)` or `.squares(a, b)`; every widget is one row high. Default: page 1 Needs you (wide), page 2 New since you looked + Paper stack. Squares take their fill from position (first `primary`, second `card`); wide widgets choose their own. Every page matches the tallest. Page dots only show with 2+ pages. A widget shows once: placing one that's already on the shelf swaps the two (when the outgoing one fits the other slot). TODO(spec): Priority takeover (C3.3) isn't built yet; when it is, it takes page 1 and page 3 drops out while it's up, so there's never a 4th page.
+
+**Settings → Widgets** (redone Dec 10, Dan: "follow how Apple handles widgets on their home screen"). The page is the shelf itself, edited like the Home Screen in edit mode; nothing else on it. The shelf pages swipe exactly as on the Inbox (page dots under them; pages 32 apart here so the next page's badge stays off screen), every page matching the tallest. Each page rocks gently as one unit, neighbours out of step (`DS.Widget.jiggleAngle` 0.6°, `DS.Widget.jiggle` 0.14 s ease-in-out; still under Reduce Motion), with a "−" badge on its top-left corner: 32 `ink` circle, `bg` minus, 44 hit area, centred just inside the corner curve. "−" takes that page off; on the last page it hides the shelf (`Prefs.showShelf` false) and the page shows a dashed `line` r30 slot, "No widgets on your Inbox". Tap any widget to change it. Below: a centred "+ Add widget" capsule (`soft` fill, `softInk`, 44 high), hidden at 3 pages, then one `caption` `muted` line: "Tap a widget to change it." (adds "The shelf holds 3 pages." when full; "Widgets sit above your mail on the Inbox." when hidden). No Show/Hide chips, no "1 wide / 2 squares" chips, no page labels: the gallery decides a page's shape. **Gallery** (large sheet, "Add a widget" or "Change widget"): Signature then Everyday; in each, wide widgets across the sheet then squares two to a row, the real widget drawn with your mail and its name (`label` ExtraBold) and one line (`caption` `muted`) centred under it, as in Apple's widget gallery. Widgets that come in both sizes (A line from a letter, Unread by account) show in both. Picking a wide one makes that page wide; picking a square for a wide page makes it two squares with an unused partner; same size swaps as before (`ShelfLayout.put`). Adding puts the pick on a new last page (a square brings an unused partner) and scrolls to it (`ShelfLayout.add`); widgets already on the shelf show dimmed with "On page N" and can't be added again. The slot's current widget has an `ink` 2 pt ring and "On the shelf here". Up next and Waiting on a reply show dimmed at 50%, "Arrives with AI sorting", not pickable. **New widgets**: a widget is new until the gallery has shown it once or it sits on the shelf (`SeenWidgets`, `Prefs.seenWidgets`; the launch set of Needs you, New since, Paper stack, Tide, Unread, Bills due, Up next and Waiting on counts as met, so only later additions ever read as new). New ones get the `pop` NewDot before their name for that visit; closing the gallery marks the whole catalog seen, which also clears the dot on the Settings → Widgets row.
+
+**Catalog now:** Signature: Paper stack (square) · Tide (wide) · A line from a letter (square or wide) · Arrival clock (square). Everyday: Needs you (wide) · New since you looked · Unread by account (square or wide) · Bills due · Snoozed, coming back · Quieted (all square unless noted). Coming: Up next, Waiting on a reply (M5 and sent-mail sync). Parked: Mail weather, Postmarks.
+
+| Widget | What it draws |
+|---|---|
+| **New since you looked** | "New", the count in `displayXL` (or "Nothing new" `section`), then "since 9:14 AM" / "since yesterday" / "since Monday" (`caption`), and up to 3 newest distinct senders as 28 pt overlapping avatars with a 2 pt ring in the card's color. "Looked" = the last time the app went to the background (`Prefs.lastLooked`); never looked = since midnight ("today"). |
+| **Paper stack** | "Unread", the count in `displayXL`, and the newest unread mail (up to 6) as a loose stack of flat envelopes: 72×48, r8, the mail's account fill, `onTint` hairline edge and flap V, each 9 higher than the one below, tilted ±5° and nudged ±4 alternately. A new letter drops in from above; reading or archiving one slides the top envelope off up and to the right (`standard`; Reduce Motion: fade). Zero: `envelope.open` + "All read". Tap: Inbox filtered to Unread. |
+| **Tide** (wide, `card`) | "This week's tide", "3 unread" `titleS` + "of 43 this week" `caption` `muted` (or "All read" / "Calm all week"). A 56 pt band over the last 7 days at four points a day, lightly smoothed: everything that arrived as `soft` water under a 2 pt `primary` line, what's still unread as `primary` water inside it, so reading mail visibly lowers the tide; an 8 pt `ink` dot marks now on the `line` baseline. Day names under each day (`micro` `muted`), the last reading "Today". Levels animate with `standard` (none under Reduce Motion). A week rather than today, so a quiet morning still shows a real shape. VoiceOver: "This week's tide: 43 arrived, 3 still unread, busiest on Monday". |
+| **Snoozed, coming back** | "Snoozed", the count in `displayXL`, "next back at 6 PM" / "tomorrow, 8 AM" / "Mon, 8 AM" (`caption`), and the next one's sender (28 pt avatar + name). Zero: `moon.zzz` + "Nothing snoozed". Tap: the Snoozed folder in the current scope. |
+| **Quieted** | Senders you've unsubscribed from (row swipe, long-press or Cleanup), stored on the phone as sender → email count (`Prefs.quieted`; Undo takes it back off). "Quieted", the count in `displayXL`, "senders unsubscribed", then "They'd sent you 225 emails". Zero: "No one yet" + "Unsubscribe from a sender and they'll count here." Tap: Cleanup. |
+| **A line from a letter** (square `primary`/`card` by position; wide `card`) | The opening of the newest inbox email from a person, set in `letter` (Bitter Regular 18/26) after an opening quote mark, 4 lines square / 3 wide, then the sender's 28 pt avatar, name and time. "A person" until M5 classifies mail: no List-Unsubscribe header, no automated local part (noreply, support, info, orders…), a 2–3 word capitalised name with no company words, not named for its own domain, and not from a company domain that writes from 2+ addresses. TODO(spec): replace with the `people` category in M5; the guess still lets some brands through. Empty: "No letters lately". Tap: opens that email. |
+| **Arrival clock** | "Arrivals" with an 84 pt 24-hour dial on the right: midnight at the top, each hour a 3 pt round-capped bar from a 20 pt empty middle out to its share of the busiest hour, over a faint full-length track (`line` on card, `onPrimarySoft` on primary); bars `primary` (or `onPrimary`), and a 2 pt hand plus 8 pt dot at now in `ink` (or `onPrimary`). Under it "Busiest" (`caption`) and the busiest two hours, "9–11 AM" (`section`). Counts the cached inbox. Not tappable. |
 
 ## C4. Message list (Inbox, Ask results, Later, filtered views)
 
@@ -575,6 +621,8 @@ Two directions, two stages each. **Short swipe** reveals the buttons; **full swi
 | **← Left** (trailing) | Archive · Snooze · Move | **Archive** |
 
 - Every slot is **customizable in Settings → Swipe actions** (options: Delete, Archive, Read / Unread, Pin, Snooze, Move, Unsubscribe). Delete and Unsubscribe are off by default but always in the long-press menu.
+- **Settings → Swipe actions is a visual example** (Dec 10, Dan): two left-swipe sets stacked 8 apart, each its own `sunkenSoft` r30 tile (padding 12). In each, a read sample message (`MessageRow`, "Northwind Air · Your boarding pass is ready", clipped to r24) rests swiped left at 0.54 of its width (just under the 55% full-swipe threshold) on that set's three buttons, full-swipe one at the right edge as in the Inbox; a 32 selection circle sits on the right (empty: 2 pt `line` ring; chosen: `primary` fill + `checkmark` `onPrimary`, and the tile gets a 2 pt `primary` border). The whole tile is one button (`PressableStyle` 0.98); choosing it writes all three left slots. Sets (`SwipeLeftPreset`): **Archive first** = Archive · Snooze · Move (default) and **Delete first** = Delete · Archive · Snooze (TODO(spec): the second set is a proposal). Each tile has a faint caption above it (`caption` style, `muted`, inset 16, 8 above the tile, hidden from VoiceOver since the tile's label says the same): "The tidy one: a long swipe tucks it into Archive" / "The no-nonsense one: a long swipe sends it to Trash"; sets are 16 apart. No per-button text options here. Below, a "Pick each button" group with one "More customization" row (subtitle "Swipe right: Read / Unread, Pin", or "Custom: …" when the left slots match neither set) that pushes the full five-slot page (`SettingsPage.swipeCustomize`).
+- **Pin** keeps a message at the top of the mailbox until it's unpinned (Dec 10): the unfiltered inbox gets a "Pinned" section (newest first) above Priority, and the next heading becomes "Everything else". Filtered lists and other folders keep the chosen sort. Pin is the provider's star (Gmail STARRED), so it syncs. The pill icon names what it will do: `star` to pin, `star.slash` to unpin.
 - One `SwipeAction` enum (delete, archive, toggleRead, pin, snooze, move, unsubscribe) owns each action's `fill`, `textColor`, `icon` and `label`; swipe rows, Settings and the long-press menu all read from it.
 
 | Action | Fill / text tokens (B1) | Icon (SF Symbol, .semibold) | Label |
@@ -611,17 +659,22 @@ Move from a folder removes that folder's label (from a label: that label; from J
 Hold 0.4 s → haptic (`.impact(.medium)`) → background blurs, row lifts into a **preview card** showing the first ~10 lines of the email plus the AI summary, with a menu under it:
 
 ```
+Open                  (lists only)
 Reply                 Forward
 Archive               Delete
 Mark unread           Pin
 Snooze ▸ (Later today / Tomorrow / This weekend / Next week / Pick…)
-Move to ▸
-Mute thread
-Unsubscribe           (only when the email has List-Unsubscribe)
-Block sender
-Not important / Important   (feeds the AI)
+Move to…
 Select
+More ▸
+  Not important / Important   (feeds the AI)
+  Mute thread
+  Unsubscribe           (only when the email has List-Unsubscribe)
+  ───
+  Block sender
 ```
+
+- **Hick's law (Dec 9):** the top level keeps the frequent actions (three paired rows, Snooze, Move, Select); the occasional ones fold into More, so the first look offers a handful of choices instead of thirteen.
 
 - **Tap the preview** → opens the full message.
 - Drag finger onto a menu item and release → runs it (one continuous gesture).
@@ -641,7 +694,7 @@ Entry points: tap an avatar, or long-press → Select.
 | Gesture | Result |
 |---|---|
 | Pull down | Refresh all accounts. Custom rounded indicator; haptic when it triggers. Shows "Updated just now" for 2 s. |
-| Scroll down | Large title shrinks to inline; widgets collapse to strip (3.4); account pills stay pinned. |
+| Scroll down | The large title tracks the scroll: it fades and shrinks to 0.9 toward its leading edge over the first 56 pt. Past that, a compact bar pins under the status bar: the title centered (Archivo Black 16 + chevron, tap to switch mailbox) over the summary line ("4 need you · 23 unread", 14 `muted`). The title condenses in from the large title's corner (scale 1.3, offset −36/+10, 4 pt blur → identity, `standard`); the bar's `bg` fades in separately, ending in `r30` bottom corners feathered 8 pt. Reduce Motion: fades only. Sides of the bar (Dec 10): leading, today's date on two lines ("Thu" / "Dec 10"); trailing, "Updated" / the last clean sync's time ("10:45 AM"), both 14 `muted`. The stamp shows each time the bar appears and fades (with a 2 pt blur) after 5 s (`DS.CompactHeader.stampHold`); background polls don't bring it back. No sync yet this session: no stamp. Hidden in multi-select. |
 | Tap status bar | Scroll to top (system behavior). |
 | Horizontal swipe on account pills | Scroll pills (when more accounts are added). |
 
@@ -712,12 +765,12 @@ Search and question-answering in one place, across Gmail, iCloud and Outlook at 
 
 | Part | Behavior |
 |---|---|
-| **Input** | Pill at the bottom of the screen, just above the tab bar (thumb zone), with a mic button for voice. Tapping the Ask tab focuses it immediately. |
+| **Input** | Pill at the bottom of the screen, just above the tab bar (thumb zone), with a mic button for voice. Tapping the Ask tab focuses it immediately; a collapse button (`chevron.down`) beside it puts the keyboard away and brings the bar back. |
 | **Two kinds of query, one box** | Keywords ("priya databricks") return a ranked email list. Questions ("When does my car registration expire?") return an **answer card**. The app decides; a "Show all matching emails" link is always under the answer. |
 | **Answer card** | Big direct answer (Archivo Black), one-line explanation, and the **source email chip** it came from (tap to open). Every answer cites at least one email; if it can't, it says "I couldn't find that in your mail" and shows the closest matches instead. Never a guess. |
 | **Action button** | Each answer offers the obvious next step: "Remind me Jan 15", "See all 9 orders", "Reply: Thursday works". Replies open a draft; nothing sends on its own. |
 | **Math questions** | Totals ("How much did I spend on Amazon in November?") show the figure plus "Across 9 orders, after refunds" and list the orders behind it, so the number can be checked. |
-| **Try asking** | Suggestion chips under the answer, built from your recent mail (bills, trips, packages, people you're waiting on). |
+| **Try asking** | Empty screen: the "Things you can ask" card (B5 Ask). After an answer: suggestion chips under it, built from your recent mail (bills, trips, packages, people you're waiting on). |
 | **Follow-ups** | Ask a follow-up and it keeps context ("and October?"). Thread clears when you leave the tab or tap Clear. |
 | **Filter button** | Still works here: narrows what Ask searches (e.g. only Outlook, only this month). |
 | **Privacy** | Questions run against your own synced mail through your backend; history is kept on-device and can be cleared in Settings. |
@@ -768,7 +821,7 @@ A once-a-day triage ritual: overnight mail as a stack of cards you flick through
 | `emphasis` | spring(response 0.35, damping 0.7) | Priority takeover drop-in, cleanup count-down |
 | `accountMorph` | spring(response 0.34, damping 0.86); rows stagger 30 ms opening, 20 ms closing (reverse order) | Account dropdown: title ⇄ panel morph, row slides, mailbox content swap |
 | `folderExpand` | spring(response 0.35, damping 0.94) | Switcher: a mailbox's folders (or a label's children) unfolding and folding, with the card edge and expander chevrons |
-| `dim` | 120 ms ease-out | Scrim, 0.96 scale and 2 pt blur behind the switcher, sheets and the avatar menu |
+| `dim` | 120 ms ease-out | Scrim, 0.96 scale and 2 pt blur behind the switcher and sheets |
 | `pulse` | spring(response 0.35, damping 0.6), scale 1 → 1.15 → 1 | Success: toast icon, refresh checkmark |
 | `iconSwap` | 200 ms ease-out, `.symbolEffect(.replace)` / `.blurReplace` | Any icon that changes (bar buttons, swipe pills, refresh spinner → result) |
 | `frequent` | spring(response 0.18, damping 0.95) | A sheet or menu after its first 2 opens |
@@ -781,7 +834,7 @@ A once-a-day triage ritual: overnight mail as a stack of cards you flick through
 
 The app should feel instant. Every tap shows feedback within 100 ms and a full response within 400 ms; nothing waits for the network to change the screen.
 - **Motion budget:** every animation is a spring of 0.35 s or less (pure opacity fades may ease out); nothing linear; nothing blocks the main thread.
-- **Touch-down:** press feedback starts on touch-down everywhere (`PressableStyle`). Controls outside scroll views act on touch-down too (`PressDownButton`: the tab bar). In lists the tap still opens on lift, but touch-down starts prefetching what it will open.
+- **Touch-down:** press feedback starts on touch-down everywhere (`PressableStyle`). Controls outside scroll views act on touch-down too (`PressDownButton`: the tab bar). A tap so quick that the touch-down isn't reported acts on release instead, never twice (Dec 10 fix: a quick tap on Mailbox from Ask did nothing). Leaving the Ask tab always dismisses its keyboard. In lists the tap still opens on lift, but touch-down starts prefetching what it will open.
 - **Optimistic:** mail actions, favorites, label create / rename / delete and account names change on screen at once; the server confirms in the background and a failure restores the previous state with an error toast.
 - **Success pulse:** confirmations pulse their icon (`pulse`) with `.success`; errors use `showError` (warning icon + `.error`).
 - **No spinners for content:** loading content shows skeletons in its final layout with `shimmer` (message rows, folder pages and their next page, label rows in the switcher, Move sheet labels, message body, Ask). The pull-to-refresh capsule keeps its spinner (it reports a process, not content) and blurs it into the result icon.
@@ -790,10 +843,11 @@ The app should feel instant. Every tap shows feedback within 100 ms and a full r
 - **Shared element:** a row zooms into its message (`matchedTransitionSource` + `.zoom`).
 - **Icons:** icon changes blur-replace (`iconSwap`), never hard-swap.
 - **Reveals:** unfolding content is revealed with a mask from its top edge, not faded (switcher folders, label children).
-- **Stage focus:** the switcher, sheets and the avatar menu dim the screen under `scrim` instantly (`dim`), scale it to 0.96 and blur it 2 pt; what's behind doesn't take taps; tap outside or swipe to dismiss.
+- **Stage focus:** the switcher, the filter tray and native sheets step the screen back instantly (`dim`): 0.96 scale and 2 pt blur (`stagedFocus`), except the filter tray, which scales without the blur (a full-screen blur costs an offscreen pass on every frame the tray moves or is dragged); the switcher and filter tray add `scrim`, native sheets get the system dim. What's behind doesn't take taps; tap outside or swipe down to dismiss. The avatar Menu uses the system's own menu presentation.
 - **Rubber band:** scrolling keeps its bounce; a sheet dragged upward gives a little and springs back (`DS.Motion.rubberBand`) instead of stopping dead.
-- **Frequency of use:** sheets and the avatar menu use their full spring for the first 2 opens, then `frequent`. TODO(spec): the switcher keeps its full morph every time (it carries meaning: where the name goes).
+- **Frequency of use:** the filter tray uses its full spring for the first 2 opens, then `frequent` (native sheets and menus keep the system's timing). TODO(spec): the switcher keeps its full morph every time (it carries meaning: where the name goes).
 - **Fitts:** every target is at least 44 pt (the toast's Undo included); tab slots are full-width targets.
+- **Native where it doesn't erase the identity (Dec 9, `design_rules.md` §7):** system navigation bar Back and edge swipe on pushed screens, a native `Menu` for the avatar menu, native sheets with detents for Move / Snooze / Cleanup review, SF Symbols only, one tint (`AccentColor` = `primary`). Kept custom on purpose, because they are the app's signature: the Filter · Tabs · Compose bottom bar, the filter tray that grows out of its button, the account switcher morph, the Message header pill, and the Settings card groups (already grouped sections).
 - N/A today: remote images (avatars are initials; email images live in the email's web view) and as-you-type search (Ask answers on submit; a second question can't start until the first is answered, so there are no stale results).
 - **Frame rate:** the app opts in to 120 Hz on ProMotion iPhones (`CADisableMinimumFrameDurationOnPhone`). Per-frame values (scroll offset, pull distance, row frames) live outside view state so scrolling and gestures never re-render whole screens.
 
@@ -854,7 +908,7 @@ The app should feel instant. Every tap shows feedback within 100 ms and a full r
 | Widget shelf paging | `ScrollView(.horizontal)` + `.scrollTargetBehavior(.paging)` |
 | Shelf collapse on scroll | `onScrollGeometryChange` driving a 0→1 collapse value |
 | Message paging | `TabView(.page)` or paging `ScrollView` over the current list's IDs |
-| Sheets | FloatingSheet (B4): inset 8, radius 36. Compose and Reply use the standard `.sheet` with `.presentationDetents([.medium, .large])` and `.presentationCornerRadius(36)`. |
+| Sheets | Native `.sheet` + `dsSheetPresentation()` (B4 Sheet) for Move, Snooze and Cleanup review; FloatingSheet only for the Filter tray. Compose and Reply use the standard `.sheet` with `.presentationDetents([.large])` and `.presentationCornerRadius(36)`. |
 | Undo | One `UndoCenter` observable: holds the last action + its inverse, drives the toast, and delays server calls (e.g. send) until the window closes |
 | Theme | Color assets with Any/Dark variants from the canvas tokens; Archivo Black + Bitter bundled as custom fonts |
 
@@ -897,28 +951,49 @@ Stop after each milestone for Dan to review on a real iPhone in both themes.
 
 - Apple Developer Program membership (paid) for push notifications and TestFlight.
 - Google Cloud project: enable Gmail API + Pub/Sub, OAuth consent screen **In production**, create an iOS + web OAuth client.
-- Microsoft Entra app registration for personal accounts with `Mail.ReadWrite`, `Mail.Send`, `offline_access`.
-- iCloud app-specific password (appleid.apple.com → Sign-In and Security).
+- Microsoft Entra app registration for personal accounts with `Mail.ReadWrite`, `Mail.Send`, `User.Read` (reads the address), `offline_access`. Steps in `backend/README.md` → Connect Outlook.
+- iCloud app-specific password (account.apple.com → Sign-In and Security → App-Specific Passwords), typed into Settings → Add account → iCloud.
 - Anthropic API key from console.anthropic.com, stored only in the backend's secret store.
 - A host for the backend (Azure Container Apps or AWS) and a managed Postgres.
 
-## D4. Build status (updated Dec 8, 2026)
+## D4. Build status (updated Dec 10, 2026)
 
-The app runs on real mail through the backend (`backend/`, see its README). Mock data (`Resources/MockData.json`) now feeds SwiftUI previews and the Components screen only. No AI calls yet. M0–M2 verified on the iPhone 18 Pro Max simulator (iOS 27.2) in Day and Night; not yet reviewed on a real iPhone.
+**Where we are:** M0–M3 are done and the app runs on Dan's real Gmail through the backend (`backend/`, see its README). On Dec 9 we paused before M4 for a UX and logic pass: the mailbox switcher became a full mailbox and folder navigator (multi-account, folders, labels, favorites), and the whole app got a speed pass (C11 "Speed rules"). Mock data (`Resources/MockData.json`) feeds SwiftUI previews and the Components screen only. No AI calls yet. Verified on the iPhone 17 and 18 Pro Max simulators (iOS 27.2): Day and Night against the fake Gmail, Day against real Gmail; not yet reviewed on a real iPhone.
+
+**Next:** M4 is built (Dec 10) and checked end to end against fake Outlook and iCloud mailboxes. It needs Dan's Microsoft Entra registration and an iCloud app-specific password (D3) to run on his real accounts, then a device review. Then M5.
 
 | # | Status | Notes |
 |---|---|---|
 | M0 | **Done** | Tokens, fonts, every B4 component; Components debug screen (Settings → Developer → Components), now with one swipe row per action. |
 | M1 | **Done** | All 8 screens from mock JSON, navigation, BottomBar, sheets, avatar menu, Appearance. Later/Today are basic versions (B5). |
 | M2 | **Done** | Swipe rows, long-press preview menu, multi-select (avatar tap + range drag), pull to refresh, UndoCenter toasts, haptics, motion tokens, Reduce Motion, VoiceOver custom actions. |
-| M3 | **Built, awaiting Dan's Google setup** | Backend (FastAPI, Postgres, Alembic): owner-only auth (Sign in with Apple + dev sign-in), Fernet token vault, Gmail OAuth via the backend, first + history sync, Pub/Sub pull push with polling fallback, `/v1/sync` change-number deltas, actions, body, labels, send, snooze wake-ups; 13 tests on Postgres with a fake Gmail. App: Keychain session, sign-in screen, SwiftData cache + offline outbox (`Model/Live/`), Settings connect/disconnect, real Move labels, Gmail send with Undo. Verified in the simulator against the fake Gmail (sign-in, sync, remote changes, offline launch). Not yet run against real Gmail (needs D3 Google Cloud items). |
-| M4–M9 | Not started | |
+| M3 | **Done** | Backend (FastAPI, Postgres, Alembic): owner-only auth (Sign in with Apple + dev sign-in), Fernet token vault, Gmail OAuth via the backend, first + history sync, Pub/Sub pull push with polling fallback, `/v1/sync` change-number deltas, actions, body, labels, send, snooze wake-ups. App: Keychain session, sign-in screen, SwiftData cache + offline outbox (`Model/Live/`), Settings connect/disconnect, real Move labels, Gmail send with Undo. Running on real Gmail since Dec 9. 19 backend tests on Postgres with a fake Gmail. |
+| Dec 9 pass | **Built, awaiting Dan's device review** | Mailboxes and folders (C2.2, C4.2) and the speed pass (C11). Details below. |
+| M4 | **Built, awaiting Dan's accounts and device review** | Backend: provider dispatcher (`providers.py`) with Gmail's label engine and a shared folder engine (`folder_sync.py`) for Outlook (Graph v1.0, immutable IDs, inbox delta sync, polled every 20 s) and iCloud (IMAP via `imapclient`, UID re-keying through `COPYUID`, `UIDVALIDITY` resets, IDLE in the worker, SMTP send + Sent copy). Snooze uses a `Snoozed` folder on both. Microsoft OAuth (personal accounts, PKCE); iCloud connect checks the app-specific password once and stores it encrypted. Migration `3d5b8e1c2a77`. 44 backend tests (fake Graph and fake IMAP server included). App: Outlook signs in through the browser sheet like Gmail; iCloud has its own page (address + app-specific password, link to account.apple.com); "Sign in again" for either; switcher and Move say "folder" for Outlook and iCloud, "label" for Gmail, with per-provider delete wording. Outlook push (Graph webhooks) waits for a hosted backend. |
+| M5–M9 | Not started | |
 
 **Design changes made after M2** (all reflected in this spec):
 - **Tokens:** new Day `bg` / `card`; 14 swipe fill/text tokens replace `destructive`; one `SwipeAction` enum owns each action's color, icon and label (B1, C4.2, D1).
 - **Account switcher:** the bottom sheet is replaced by an inline dropdown that morphs out of the Inbox title (B5 Inbox, C2.2, C11 `accountMorph` / `dim` / `accountFades`). Code: `Features/Inbox/AccountSwitcher.swift`.
-- **Speed pass (Dec 9):** C11 "Speed rules": tighter springs, touch-down tabs, body and folder prefetch, skeletons for every content load, cached folder lists, success pulse + blurred icon swaps, focus staging (0.96 + blur) behind sheets and menus, rubber-band sheets, use-based animation, optimistic label and account edits.
-- **Mailboxes and folders (Dec 9):** the switcher gains a folders page per mailbox (split row: tap = Inbox, › or long press = folders), combined All mail folders, Gmail labels as a tree with create / rename / delete, favorite folders on page one, folder views read from the server with paging, folder-aware actions (C4.2), account nicknames (Settings → account → Name), and several accounts per provider (accounts are identified by id). Backend: `/v1/accounts/{id}/folders` (+ POST/PATCH/DELETE), `/v1/folders/{folder}/messages`, `PATCH /v1/accounts/{id}`, actions carry `from_label_id`; migration `7c1e2f9a4b10`.
+- **Mailboxes and folders (Dec 9; C2.2, C4.2, C12, A4):**
+  - Split mailbox rows: tap = that mailbox's Inbox; the expander (`chevron.down` → up) or a long press unfolds its folders **inline, under the row**, pushing the rows below down (accordion, one at a time, `folderExpand`). An earlier two-page version (folders sliding in as a second page) was replaced the same day at Dan's request.
+  - Folders: Inbox, Starred, Snoozed, Sent, Drafts, Archive, Junk, Trash with counts; Gmail labels as a collapsible tree; "New label". All mail combines every account's system folders (counts summed, lists merged newest first).
+  - Label actions from the context menu: New label inside, Rename (children follow), Delete (mail stays). Favorites: any folder can be pinned under its mailbox on the switcher's first page.
+  - Folder views: read from the server with paging (`/v1/folders/{folder}/messages`), skeleton first, per-folder empty states, pull to refresh. Outside the Inbox the widget shelf, hero card and Priority section are hidden; the subline reads "Gmail · 3 drafts".
+  - Folder-aware actions: Archive becomes Restore (Trash), Not junk (Junk), Remove label (labels); no "Delete forever" (Gmail's modify scope can't). Sent/Drafts rows show the recipient.
+  - Accounts are identified by id, not provider: two Gmails can coexist; nicknames in Settings → account → Nickname; Accounts settings offers "Add another".
+  - Title swipe keeps a system folder across mailboxes (Sent → next mailbox's Sent).
+  - Backend: `GET/POST/PATCH/DELETE /v1/accounts/{id}/folders`, `GET /v1/folders/{folder}/messages`, `PATCH /v1/accounts/{id}` (nickname), actions carry `from_label_id`; migration `7c1e2f9a4b10`; 6 new tests.
+- **Speed pass (Dec 9; C11 "Speed rules", from `Speed.md`):**
+  - Every spring ≤ 0.35 s, nothing linear (`accountMorph` 0.34, `folderExpand` 0.35, `dim` 120 ms); new tokens `pulse`, `iconSwap`, `frequent`, `shimmer`, `DS.Focus`.
+  - Touch-down: press feedback everywhere; tabs switch on touch-down (`PressDownButton`); rows start prefetching on touch-down.
+  - Prefetch: message bodies as rows appear (latest 10, two at a time) and on touch-down, shared with the open so nothing downloads twice; folder pages on touch-down in the switcher; next folder page 8 rows early.
+  - Skeletons with shimmer instead of spinners (folder pages, load-more, switcher labels, Move sheet, body, Ask). Ask's artificial 700 ms delay removed.
+  - Cached first: folder lists and counts saved on disk; folder pages cached per session; reloads keep rows on screen.
+  - Feedback: toasts get a pulsing check (or warning icon via `showError`) and a `.success` haptic for confirmations; icon changes blur-replace; refresh spinner blurs into its result.
+  - Stage focus: scrim + 0.96 scale + 2 pt blur behind the switcher, sheets and the avatar menu; sheets and the avatar menu speed up after their first 2 opens; sheets rubber-band when dragged up.
+  - Optimistic label create / rename / delete and account nicknames, rolled back with an error toast on failure. Toast Undo is a 44 pt target.
+- **Backend fix (Dec 9):** Gmail throttles with `403 rateLimitExceeded` / "Quota exceeded … per minute per user", which wasn't retried, so a big first sync failed and restarted every poll. Requests are now paced per mailbox (35/s, under the 250 units/s quota) and quota 403s back off and retry; the first sync on real Gmail completes.
 - **Message view:** rebuilt to `message-view-mockup.png`: the email renders as sent in a fitted, light-pinned WKWebView under a floating header pill (expands into details + Summary) and a floating action bar; it grows to the screen edges as you scroll (B5 Message, C5). Reply now opens the compose sheet; the inline reply bar is gone.
 - **Performance:** 120 Hz opt-in (`CADisableMinimumFrameDurationOnPhone`); per-frame scroll values live outside view state; email web views are pre-warmed and reused (C11).
 
@@ -931,7 +1006,16 @@ The app runs on real mail through the backend (`backend/`, see its README). Mock
 
 **Stand-ins still local** (each marked `TODO(spec)` in code): Mute, Block and Unsubscribe archive the mail (real unsubscribe is M8); Important / Not important and Ask are local until M5 / M7.
 
+**Dec 9 changes to check on device:**
+- Switcher: tap a mailbox (Inbox), its expander (folders unfold below, chevron turns up), long press (same); a parent label's expander; Sent / Junk / Trash counts against Gmail; All mail → Junk has each account's tag.
+- Folder actions round-trip in Gmail web: Restore from Trash (and Undo), Not junk, Remove label; label create inside a label, rename, delete, duplicate name error.
+- Favorites (long-press a folder → Add to favorites), a second Gmail (Settings → Accounts → Gmail "Add another"), a nickname.
+- Speed: tabs switch on touch; a new message opens with its body already there; the filter tray is faster by its third open; refresh spinner → pulsing check; Reduce Motion, VoiceOver and large text in the switcher.
+
 **Known open items:**
+- A real iPhone needs a fresh Cloudflare tunnel URL in `PUBLIC_BASE_URL` and Google's redirect URIs each run (quick tunnels rename); a named tunnel would fix it.
+- Folder pages other than Inbox/Snoozed are cached for the session only, not on disk.
+- "Delete forever" / "Empty trash" need Gmail's full-access scope; not offered (TODO(spec)).
 - Review on a real iPhone: haptics, 120 Hz feel, swipe and range-select feel, VoiceOver with the screen reader running, Reduce Motion.
 - Undo window is 5 s; testers sometimes miss it.
 - iOS 26.x simulators couldn't run interactive sessions, so iOS 26 is build-verified only; iPhone SE width (375) not re-checked since M1.

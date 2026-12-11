@@ -18,6 +18,8 @@ final class SyncEngine {
 
     let store: MailStore
     private(set) var isSyncing = false
+    /// When the last pull from the backend finished cleanly (the compact Inbox bar's "Updated" stamp).
+    private(set) var lastSyncedAt: Date?
 
     @ObservationIgnored private let session: AppSession
     @ObservationIgnored private let context: ModelContext
@@ -225,6 +227,7 @@ final class SyncEngine {
                 cursor = delta.cursor
                 more = delta.hasMore
             }
+            lastSyncedAt = .now
             return .updated
         } catch let error as APIError where error.kind == .offline {
             return .offline
@@ -432,12 +435,16 @@ final class SyncEngine {
         case failed(String)
     }
 
-    /// Google sign-in in a browser sheet. The backend does the OAuth exchange and keeps the tokens; the
-    /// sheet closes when the backend redirects to `emaildan://oauth?status=…`.
-    func connectGmail(using authSession: WebAuthenticationSession, loginHint: String? = nil) async -> ConnectResult {
+    /// Google or Microsoft sign-in in a browser sheet (Gmail, Outlook). The backend does the OAuth
+    /// exchange and keeps the tokens; the sheet closes when the backend redirects to `emaildan://oauth?status=…`.
+    func connectWithSignIn(
+        _ kind: AccountKind,
+        using authSession: WebAuthenticationSession,
+        loginHint: String? = nil
+    ) async -> ConnectResult {
         struct Body: Encodable { let loginHint: String? }
         do {
-            let connect: ConnectDTO = try await api.post("/v1/accounts/gmail/connect", body: Body(loginHint: loginHint))
+            let connect: ConnectDTO = try await api.post("/v1/accounts/\(kind.rawValue)/connect", body: Body(loginHint: loginHint))
             guard let url = URL(string: connect.authUrl) else { return .failed("The server sent a bad sign-in link") }
             let callback = try await authSession.authenticate(
                 using: url,
@@ -455,10 +462,24 @@ final class SyncEngine {
             case "cancelled":
                 return .cancelled
             default:
-                return .failed(items.first { $0.name == "message" }?.value ?? "Google sign-in failed")
+                return .failed(items.first { $0.name == "message" }?.value ?? "\(kind.providerName) sign-in failed")
             }
         } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
             return .cancelled
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+    }
+
+    /// iCloud has no sign-in page for other apps: the address and an app-specific password go to the
+    /// backend once, which checks them with iCloud and keeps the password (never stored on the phone).
+    func connectICloud(email: String, password: String) async -> ConnectResult {
+        struct Body: Encodable { let email: String; let password: String }
+        do {
+            let _: AccountDTO = try await api.post("/v1/accounts/icloud/connect", body: Body(email: email, password: password))
+            // Waits for the server's first sync of the mailbox, then pulls it.
+            _ = await refresh()
+            return .connected
         } catch {
             return .failed(error.localizedDescription)
         }

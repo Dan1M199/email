@@ -2,8 +2,8 @@ import SwiftUI
 
 // MARK: - HeroCard
 
-/// `primary` card with `onPrimary` content. `.hero` = r30, padding 20/20/18, gap 14;
-/// `.summary` = r28, padding 18×20, gap 10 (Message summary card).
+/// `primary` card with `onPrimary` content. `.hero` = r30, padding 24, gap 16 (title-size text);
+/// `.summary` = r28, padding 16, gap 8 (Message summary card, body-size text).
 struct HeroCard<Content: View>: View {
     enum Variant { case hero, summary }
 
@@ -11,19 +11,17 @@ struct HeroCard<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: variant == .hero ? 14 : 10) {
+        VStack(alignment: .leading, spacing: variant == .hero ? DS.Space.stack : DS.Space.rowGap) {
             content()
         }
-        .padding(.top, variant == .hero ? DS.Space.cardPadHero : DS.Space.cardPadAnswer)
-        .padding(.horizontal, DS.Space.cardPadHero)
-        .padding(.bottom, DS.Space.cardPadAnswer)
+        .padding(variant == .hero ? DS.Space.cardPadHero : DS.Space.cardPadAnswer)
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(DS.Color.onPrimary)
         .background(DS.Color.primary, in: .ds(variant == .hero ? DS.Radius.r30 : DS.Radius.r28))
     }
 }
 
-/// Small label chip on a hero card ("2 to reply"): `onPrimarySoft`, padding 7×14, 14 Bold.
+/// Small label chip on a hero card ("2 to reply"): `onPrimarySoft`, padding 8×12, 14 Bold.
 struct HeroChip: View {
     let title: String
 
@@ -31,8 +29,8 @@ struct HeroChip: View {
         Text(title)
             .textStyle(DS.TextStyle.label.weight(.bold))
             .lineLimit(1)
-            .padding(.vertical, 7)
-            .padding(.horizontal, 14)
+            .padding(.vertical, DS.Space.s8)
+            .padding(.horizontal, DS.Space.s12)
             .background(DS.Color.onPrimarySoft, in: Capsule())
     }
 }
@@ -45,9 +43,8 @@ struct SearchField: View {
     var placeholder: LocalizedStringKey = "Search all mail"
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: DS.Icon.button, weight: .semibold))
+        HStack(spacing: DS.Space.inner) {
+            PMIconView(.ask, size: DS.Icon.button)
                 .foregroundStyle(DS.Color.muted)
             TextField(text: $text) {
                 Text(placeholder).foregroundStyle(DS.Color.muted)
@@ -55,7 +52,7 @@ struct SearchField: View {
             .font(DS.Font.bitter(16, .regular))
             .foregroundStyle(DS.Color.ink)
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, DS.Space.s16)
         .frame(height: DS.Size.fieldSearch)
         .background(DS.Color.card, in: Capsule())
     }
@@ -76,9 +73,11 @@ struct MessageRowData: Identifiable {
     /// The account tag ("Gmail", "Work").
     var accountName: String
     var isUnread = false
+    /// The account's provider, for the logo on its tag.
+    var accountKind: AccountKind?
 }
 
-/// `card` row, r24, padding 14×16. Unread rows get an 8 pt `primary` dot and ExtraBold sender.
+/// `card` row, r24, padding 12×16. Unread rows get an 8 pt `primary` dot and ExtraBold sender.
 struct MessageRow<Accessory: View>: View {
     let message: MessageRowData
     var isSelected = false
@@ -88,9 +87,9 @@ struct MessageRow<Accessory: View>: View {
     var body: some View {
         HStack(alignment: .top, spacing: DS.Space.inner) {
             Avatar(initials: message.initials, email: message.email, isSelected: isSelected)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: DS.Space.rowGap) {
-                    HStack(spacing: DS.Space.tagGap) {
+                    HStack(spacing: DS.Space.s8) {
                         if message.isUnread {
                             Circle()
                                 .fill(DS.Color.primary)
@@ -120,11 +119,11 @@ struct MessageRow<Accessory: View>: View {
                     if !message.category.isEmpty {
                         Tag(title: message.category, variant: isSelected ? .card : .soft)
                     }
-                    Tag(title: message.accountName, variant: .outline)
+                    Tag(title: message.accountName, variant: .outline, logo: message.accountKind)
                     Spacer(minLength: 0)
                     accessory()
                 }
-                .padding(.top, 4)
+                .padding(.top, DS.Space.s8)
             }
         }
         .padding(.vertical, DS.Space.rowPadV)
@@ -157,7 +156,7 @@ struct SegmentedControl<Option: Hashable>: View {
     @Namespace private var namespace
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: DS.Space.s4) {
             ForEach(options, id: \.self) { option in
                 let isActive = option == selection
                 Button {
@@ -181,14 +180,15 @@ struct SegmentedControl<Option: Hashable>: View {
                 .accessibilityAddTraits(isActive ? .isSelected : [])
             }
         }
-        .padding(4)
+        .padding(DS.Space.s4)
         .background(DS.Color.sunken, in: .ds(size == .regular ? DS.Radius.r28 : DS.Radius.r26))
     }
 }
 
 // MARK: - SettingsGroup
 
-/// Group label (14 ExtraBold `muted`) above a `card` container, r28, padding 6.
+/// Group label (14 ExtraBold `muted`) above a `card` container, r28, padding 4. The label lines up
+/// with the rows' text (4 + 12 = 16).
 struct SettingsGroup<Content: View>: View {
     let label: LocalizedStringKey
     @ViewBuilder var content: () -> Content
@@ -198,11 +198,11 @@ struct SettingsGroup<Content: View>: View {
             Text(label)
                 .textStyle(DS.TextStyle.label.weight(.extraBold))
                 .foregroundStyle(DS.Color.muted)
-                .padding(.leading, 6)
+                .padding(.leading, DS.Space.s16)
             VStack(spacing: 0) {
                 content()
             }
-            .padding(6)
+            .padding(DS.Space.groupInset)
             .background(DS.Color.card, in: .ds(DS.Radius.r28))
         }
     }
@@ -215,6 +215,8 @@ struct SettingsRow<Leading: View>: View {
     var value: LocalizedStringKey?
     var titleColor: Color = DS.Color.ink
     var showsChevron = true
+    /// A `pop` dot after the title: something new inside (B1: pop is rare; one per screen).
+    var showsNewDot = false
     let action: () -> Void
     @ViewBuilder var leading: () -> Leading
 
@@ -223,9 +225,14 @@ struct SettingsRow<Leading: View>: View {
             HStack(spacing: DS.Space.inner) {
                 leading()
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(title)
-                        .textStyle(.bodyStrong)
-                        .foregroundStyle(titleColor)
+                    HStack(spacing: DS.Space.s8) {
+                        Text(title)
+                            .textStyle(.bodyStrong)
+                            .foregroundStyle(titleColor)
+                        if showsNewDot {
+                            NewDot()
+                        }
+                    }
                     if let subtitle {
                         Text(subtitle)
                             .textStyle(.caption)
@@ -245,9 +252,9 @@ struct SettingsRow<Leading: View>: View {
                         .foregroundStyle(DS.Color.muted)
                 }
             }
-            .padding(.horizontal, Leading.self == EmptyView.self ? DS.Space.rowPadH : DS.Space.inner)
-            .frame(minHeight: 52)
-            .contentShape(.ds(DS.Radius.r22))
+            .padding(.horizontal, DS.Space.s12)
+            .frame(minHeight: DS.Size.settingsRow)
+            .contentShape(.ds(DS.Radius.r24))
         }
         .buttonStyle(.plain)
     }
@@ -271,7 +278,7 @@ private struct CardsPreview: View {
             VStack(spacing: DS.Space.stack) {
                 SearchField(text: $query)
                 HeroCard {
-                    Label("Sorted 38 new emails overnight", systemImage: "sparkles")
+                    Label { Text("Sorted 38 new emails overnight") } icon: { PMIconView(.sparkle, size: DS.Icon.label) }
                         .textStyle(.label)
                     Text("4 need you today").textStyle(.titleS)
                     HStack(spacing: DS.Space.chipGap) {

@@ -228,7 +228,7 @@ struct MessageView: View {
                 if !mail.displayTag.isEmpty {
                     Tag(title: mail.displayTag)
                 }
-                Tag(title: store.accountName(id: mail.accountID), variant: .outline)
+                Tag(title: store.accountName(id: mail.accountID), variant: .outline, logo: mail.account)
             }
             if mail.summary != nil {
                 MessageSummaryCard(mail: mail, collapse: collapseDetails) { reply in
@@ -280,17 +280,16 @@ struct MessageView: View {
     private func actionBar(_ mail: Mail) -> some View {
         HStack(spacing: DS.Message.barSpacing) {
             if let archive = folder.archiveAction(for: mail) {
-                barCircle(archive.systemImage, label: LocalizedStringKey(archive.title)) { remove(mail, archive) }
+                barCircle(archive.icon, label: LocalizedStringKey(archive.title)) { remove(mail, archive) }
             }
             if let delete = folder.deleteAction(for: mail) {
-                barCircle(delete.systemImage, label: LocalizedStringKey(delete.title)) { remove(mail, delete) }
+                barCircle(delete.icon, label: LocalizedStringKey(delete.title)) { remove(mail, delete) }
             }
             Button {
                 actions.replyInCompose(to: mail)
             } label: {
                 HStack(spacing: DS.Space.rowGap) {
-                    Image(systemName: "arrowshape.turn.up.left")
-                        .font(.system(size: DS.Icon.bar, weight: .semibold))
+                    PMIconView(.reply, size: DS.Icon.barAction)
                     Text("Reply")
                         .textStyle(.bodyStrong)
                 }
@@ -306,7 +305,7 @@ struct MessageView: View {
                 })
                 .environment(\.mailFolder, folder)
             } label: {
-                barCircleLabel("ellipsis")
+                barCircleLabel(.pm(.more))
             }
             .buttonStyle(PressableStyle())
             .accessibilityLabel("More")
@@ -315,21 +314,20 @@ struct MessageView: View {
         .padding(.horizontal, DS.Message.chromeSide)
     }
 
-    private func barCircle(_ systemImage: String, label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+    private func barCircle(_ icon: Glyph, label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            barCircleLabel(systemImage)
+            barCircleLabel(icon)
         }
         .buttonStyle(PressableStyle())
         .accessibilityLabel(label)
     }
 
-    private func barCircleLabel(_ systemImage: String) -> some View {
-        Image(systemName: systemImage)
-            .font(.system(size: DS.Icon.bar, weight: .semibold))
+    private func barCircleLabel(_ icon: Glyph) -> some View {
+        GlyphView(icon, size: DS.Icon.bar, pmSize: DS.Icon.barAction)
             .foregroundStyle(DS.Color.ink)
             // Archive ⇄ Restore / Not junk / Remove label as you page between folders: a blurred swap.
             .contentTransition(.symbolEffect(.replace))
-            .animation(DS.Motion.iconSwap, value: systemImage)
+            .animation(DS.Motion.iconSwap, value: icon)
             .frame(width: DS.Message.barHeight, height: DS.Message.barHeight)
             .background(DS.Color.card, in: Circle())
             .overlay { Circle().strokeBorder(DS.Color.line, lineWidth: DS.Border.hairline) }
@@ -474,8 +472,7 @@ private struct MessageSummaryCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Message.summarySpacing) {
             HStack(spacing: DS.Space.rowGap) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: DS.Icon.label, weight: .semibold))
+                PMIconView(.summary, size: DS.Icon.label)
                 Text("Summary")
                     .textStyle(.cardTitle)
             }
@@ -511,7 +508,7 @@ private struct MessageSummaryCard: View {
                     .scaleEffect(x: fraction, anchor: .leading)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, DS.Space.s4)
         .accessibilityLabel("Loading summary")
     }
 

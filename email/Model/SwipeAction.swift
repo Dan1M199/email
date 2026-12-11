@@ -36,15 +36,15 @@ enum SwipeAction: String, CaseIterable, Identifiable {
     }
 
     /// Icon when no message is in context (Settings).
-    var icon: String {
+    var icon: Glyph {
         switch self {
-        case .delete: "trash"
-        case .archive: "archivebox"
-        case .toggleRead: "envelope.badge"
-        case .pin: "star"
-        case .snooze: "clock"
-        case .move: "folder"
-        case .unsubscribe: "nosign"
+        case .delete: .pm(.delete)
+        case .archive: .pm(.archive)
+        case .toggleRead: .pm(.unread)
+        case .pin: .pm(.pin)
+        case .snooze: .pm(.snooze)
+        case .move: .pm(.move)
+        case .unsubscribe: .pm(.unsubscribe)
         }
     }
 
@@ -62,9 +62,11 @@ enum SwipeAction: String, CaseIterable, Identifiable {
     }
 
     /// Icon for a specific message: toggles name what the action will do.
-    func icon(for mail: Mail) -> String {
+    /// Pin and Unpin share the pin icon; the label says which.
+    func icon(for mail: Mail) -> Glyph {
         switch self {
-        case .toggleRead: mail.isUnread ? "envelope.open" : "envelope.badge"
+        case .toggleRead: mail.isUnread ? .pm(.read) : .pm(.unread)
+        case .pin: .pm(.pin)
         default: icon
         }
     }

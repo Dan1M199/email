@@ -38,6 +38,10 @@ struct PressDownButton<Label: View>: View {
     @ViewBuilder let label: () -> Label
 
     @GestureState private var isPressed = false
+    /// Whether this press already acted. A quick tap can end before the gesture reports its first
+    /// change (and a simultaneous long-press, as on the Inbox tab, makes that likelier), so the
+    /// release acts if the touch-down didn't. Never acts twice for one press.
+    @State private var didFire = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -47,12 +51,18 @@ struct PressDownButton<Label: View>: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .updating($isPressed) { _, pressed, transaction in
-                        if !pressed {
-                            // First touch of this press: act now, on the same frame as the feedback.
-                            transaction.animation = DS.Motion.tap
-                            DispatchQueue.main.async(execute: action)
-                        }
+                        if !pressed { transaction.animation = DS.Motion.tap }
                         pressed = true
+                    }
+                    .onChanged { _ in
+                        // First touch of this press: act now, on the same frame as the feedback.
+                        guard !didFire else { return }
+                        didFire = true
+                        action()
+                    }
+                    .onEnded { _ in
+                        if !didFire { action() }
+                        didFire = false
                     }
             )
             .accessibilityElement(children: .combine)
@@ -63,21 +73,35 @@ struct PressDownButton<Label: View>: View {
 
 // MARK: - IconButton
 
-/// 44 pt circle with a 20 pt SF Symbol.
+/// 44 pt circle with a 20 pt Paper Mail icon (or a kept SF Symbol: chevrons, xmark).
 struct IconButton: View {
     enum Variant { case card, filled }
 
-    let systemName: String
+    let glyph: Glyph
     let accessibilityLabel: LocalizedStringKey
     var variant: Variant = .card
     let action: () -> Void
 
+    init(_ icon: PMIcon, accessibilityLabel: LocalizedStringKey, variant: Variant = .card, action: @escaping () -> Void) {
+        self.glyph = .pm(icon)
+        self.accessibilityLabel = accessibilityLabel
+        self.variant = variant
+        self.action = action
+    }
+
+    /// For the SF Symbols B3 keeps (chevrons, xmark).
+    init(systemName: String, accessibilityLabel: LocalizedStringKey, variant: Variant = .card, action: @escaping () -> Void) {
+        self.glyph = .sf(systemName)
+        self.accessibilityLabel = accessibilityLabel
+        self.variant = variant
+        self.action = action
+    }
+
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: DS.Icon.button, weight: .semibold))
+            GlyphView(glyph, size: DS.Icon.button, pmSize: DS.Icon.buttonIcon)
                 .contentTransition(.symbolEffect(.replace))
-                .animation(DS.Motion.iconSwap, value: systemName)
+                .animation(DS.Motion.iconSwap, value: glyph)
                 .foregroundStyle(variant == .filled ? DS.Color.onPrimary : DS.Color.ink)
                 .frame(width: DS.Size.iconButton, height: DS.Size.iconButton)
                 .background(variant == .filled ? DS.Color.primary : DS.Color.card, in: Circle())
@@ -217,9 +241,9 @@ private struct ButtonsPreview: View {
         VStack(spacing: DS.Space.stack) {
             HStack(spacing: DS.Space.rowGap) {
                 IconButton(systemName: "chevron.left", accessibilityLabel: "Back") {}
-                IconButton(systemName: "archivebox", accessibilityLabel: "Archive") {}
-                IconButton(systemName: "trash", accessibilityLabel: "Delete") {}
-                IconButton(systemName: "pencil", accessibilityLabel: "Compose", variant: .filled) {}
+                IconButton(.archive, accessibilityLabel: "Archive") {}
+                IconButton(.delete, accessibilityLabel: "Delete") {}
+                IconButton(.compose, accessibilityLabel: "Compose", variant: .filled) {}
             }
             PrimaryButton(title: "Show 24 emails") {}
             PrimaryButton(title: "Remind me Jan 15", size: .small) {}

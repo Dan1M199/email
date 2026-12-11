@@ -1,20 +1,26 @@
-# Mail backend (M3)
+# Paper Mail backend (M4)
 
-FastAPI + Postgres. Holds the Gmail tokens (encrypted), syncs Gmail, and serves the app over REST.
-The app never talks to Gmail directly (SPEC A2).
+FastAPI + Postgres. Holds the provider tokens and the iCloud password (encrypted), syncs Gmail, Outlook and
+iCloud, and serves the app over REST. The app never talks to a mail provider directly (SPEC A2).
 
 ```
 app/
   main.py          API (uvicorn app.main:app)
-  worker.py        sync worker (python -m app.worker): Gmail push via Pub/Sub, polling fallback,
-                   snooze wake-ups, watch renewal
+  worker.py        sync worker (python -m app.worker): Gmail push via Pub/Sub, iCloud IMAP IDLE,
+                   polling per provider, snooze wake-ups, watch renewal
   security.py      Sign in with Apple → app JWT; one owner per server
   crypto.py        token vault (Fernet); message bodies are encrypted at rest too
   gmail/oauth.py   Google OAuth (web flow through this server, PKCE)
   gmail/client.py  Gmail REST client + an in-memory fake for tests/dev
   gmail/parse.py   headers → row fields; MIME → body as sent (cid: images inlined)
-  gmail/sync.py    first sync, history sync, actions, body, send
-  routes/          /v1/auth, /v1/accounts, /oauth/google/callback, /v1/sync, /v1/messages
+  gmail/sync.py    first sync, history sync, actions, body, send (Gmail is label-based)
+  providers.py     picks the engine per account: Gmail's, or the folder engine below
+  folder_sync.py   folder engine for Outlook and iCloud (one message, one folder) over a Mailbox adapter
+  remote.py        the Mailbox protocol the folder engine drives
+  common.py        shared errors, account lock, token refresh, MIME building
+  outlook/         Microsoft OAuth, Graph client (+ fake), OutlookMailbox
+  icloud/          IMAP connection pool (+ fake server), parsing, ICloudMailbox, SMTP send
+  routes/          /v1/auth, /v1/accounts, /oauth/{google,microsoft}/callback, /v1/sync, /v1/messages
 alembic/           migrations
 tests/             pytest against a real Postgres (mail_test) with the fake Gmail
 ```
@@ -90,6 +96,40 @@ Set `PUBLIC_BASE_URL=https://<random>.trycloudflare.com` in `.env` (restart the 
 the same URL in the app's sign-in screen (Developer → Server). Quick tunnels get a new name each run; a
 named Cloudflare tunnel keeps one.
 
+## Connect Outlook (SPEC D3)
+
+1. **portal.azure.com → Microsoft Entra ID → App registrations → New registration.** Name it Paper Mail;
+   *Supported account types*: **Personal Microsoft accounts only**.
+2. **Redirect URI**, platform **Web**:
+   - `http://localhost:8000/oauth/microsoft/callback` (simulator)
+   - `https://<your tunnel host>/oauth/microsoft/callback` (iPhone)
+3. **Certificates & secrets → New client secret.** Copy the *Value* (shown once).
+4. **API permissions → Microsoft Graph → Delegated:** `Mail.ReadWrite`, `Mail.Send`, `User.Read`,
+   `offline_access`. Personal accounts need no admin consent.
+5. In `.env`: `MICROSOFT_CLIENT_ID=<Application (client) ID>` and `MICROSOFT_CLIENT_SECRET=<secret value>`.
+   Restart the API.
+6. In the app: Settings → Add account → Outlook. Microsoft's page opens; after you allow access the inbox
+   fills (newest 500 inbox emails first).
+
+Outlook is polled every 20 s (`OUTLOOK_POLL_SECONDS`) with Graph delta queries, which are cheap when
+nothing changed. Graph push (webhooks) needs a public HTTPS address that stays up, so it waits until the
+backend is hosted. TODO(spec): subscribe to `/me/mailFolders('inbox')/messages` once hosted.
+
+## Connect iCloud (SPEC D3)
+
+Apple has no mail API or sign-in page for other apps: iCloud Mail is IMAP + SMTP with an
+**app-specific password**.
+
+1. account.apple.com → Sign-In and Security → **App-Specific Passwords** → make one called Paper Mail.
+2. In the app: Settings → Add account → iCloud. Type your iCloud address and paste the password. The
+   server checks it with iCloud once and keeps it encrypted; the phone never stores it.
+3. Revoking the password at account.apple.com disconnects the app; the account then shows
+   "Needs sign-in" and Settings offers "Sign in to iCloud again".
+
+The worker keeps one IMAP IDLE connection per iCloud account (renewed every 25 minutes), so new mail
+arrives within seconds; a full poll every 2 minutes (`ICLOUD_POLL_SECONDS`) catches flag and folder
+changes made elsewhere. Nothing to configure: hosts and ports are in `config.py`.
+
 ## How things map to Gmail
 
 | App | Gmail |
@@ -102,6 +142,31 @@ named Cloudflare tunnel keeps one.
 | Snooze | Gmail's API has no snooze: remove `INBOX`, add the `Mail app/Snoozed` label; the worker puts it back (unread) when due |
 | Send / Reply | `messages.send`; replies carry In-Reply-To/References and stay in the thread |
 | Mute, Block, Unsubscribe | archive for now (TODO(spec): real mute/filters later; real unsubscribe is M8) |
+| Folders (switcher) | roles map to `INBOX`, `STARRED`, the snooze label, `SENT`, `DRAFT`, Archive = `-in:inbox -in:spam -in:trash -in:draft -in:sent -in:chats`, `SPAM`, `TRASH`; labels are the account's user labels ("Work/Clients" nests under "Work") |
+| Restore / Not junk / Remove label | move with a source: `from_label_id` is removed (`TRASH` via untrash, `SPAM`, or the label), the target added |
+
+## How things map to Outlook and iCloud
+
+Both are folder-based: a message lives in one folder, so the folder engine moves it.
+
+| App | Outlook (Graph) | iCloud (IMAP) |
+|---|---|---|
+| Archive / Undo | move to Archive / back to Inbox | move to `Archive` / back to `INBOX` |
+| Delete / Undo | move to Deleted Items / back | move to `Deleted Messages` / back |
+| Read / Unread | `isRead` | `\Seen` |
+| Pin | flag (`flagStatus: flagged`) | `\Flagged` |
+| Move | move to the folder | `MOVE` (or COPY + expunge) |
+| Snooze | move to a `Snoozed` folder (made on first use); the worker moves it back unread when due | same |
+| Send / Reply | `sendMail` with the MIME; Outlook saves it to Sent Items | SMTP `smtp.mail.me.com:587`, then a copy is appended to Sent |
+| Delete folder | Outlook moves it and its contents to Deleted Items | only when empty (409 otherwise) |
+
+**IDs.** Outlook uses immutable IDs, so a moved message keeps its ID. An IMAP message gets a new UID in
+each mailbox: the server reads the new one from `COPYUID` and re-keys the row, and if a mailbox is
+renumbered (`UIDVALIDITY` changes) its rows are matched again from scratch without duplicates.
+
+**Quota.** Gmail allows 15,000 units a minute per user (a message read costs 5). The client paces each
+mailbox to 35 requests a second and retries throttling 403s (`rateLimitExceeded`, "Quota exceeded") with
+backoff, so a large first sync finishes instead of restarting every poll.
 
 ## API
 
@@ -112,7 +177,10 @@ named Cloudflare tunnel keeps one.
 | GET | `/v1/accounts` | |
 | POST | `/v1/accounts/gmail/connect` | → `{auth_url, callback_scheme}` for ASWebAuthenticationSession |
 | GET | `/oauth/google/callback` | Google → here → `emaildan://oauth?status=ok` |
-| DELETE | `/v1/accounts/{id}` | revoke + forget (Gmail untouched) |
+| POST | `/v1/accounts/outlook/connect` | same as Gmail, Microsoft's page |
+| GET | `/oauth/microsoft/callback` | Microsoft → here → `emaildan://oauth?status=ok` |
+| POST | `/v1/accounts/icloud/connect` `{email, password}` | checks the app-specific password with iCloud → the account (422 if refused) |
+| DELETE | `/v1/accounts/{id}` | revoke (Gmail) + forget; the mailbox itself is untouched |
 | GET | `/v1/accounts/{id}/labels` | move destinations |
 | PATCH | `/v1/accounts/{id}` `{nickname}` | display name; empty clears it |
 | GET | `/v1/accounts/{id}/folders` | roles (inbox … trash) then labels: `{id, role, name, path, parent_id, unread, total}` |
@@ -129,9 +197,13 @@ named Cloudflare tunnel keeps one.
 The sync cursor is a Postgres sequence; writers hold a short transaction lock while numbering, so numbers
 become visible in order and a cursor never skips a write that commits late.
 
-## Fake Gmail (dev only)
+## Fake providers (dev only)
 
-`GMAIL_CLIENT=fake` (with `APP_ENV=dev`) swaps Gmail for an in-memory mailbox so the whole app can run
-without Google. "Connect Gmail" then succeeds instantly, and `POST /dev/fake-gmail/deliver`
-`{"to": "dan.fake@gmail.com", "sender": "...", "subject": "...", "text": "..."}` drops in new mail.
-The mailbox lives in the API process, so run the API alone and use pull to refresh.
+With `APP_ENV=dev`, `GMAIL_CLIENT=fake`, `OUTLOOK_CLIENT=fake` and `ICLOUD_CLIENT=fake` each swap a provider
+for an in-memory mailbox, so the whole app runs without Google, Microsoft or Apple. Connecting a fake
+Gmail or Outlook succeeds instantly (`dan.fake@gmail.com`, `dan.fake@outlook.com`); a fake iCloud takes any
+address with the password in `FakeImapServer.PASSWORD`. `POST /dev/fake/{gmail|outlook|icloud}/deliver`
+`{"to": "...", "sender": "...", "subject": "...", "text": "..."}` drops in new mail.
+The mailboxes live in the API process (the worker skips fake providers), so run the API alone and use
+pull to refresh. Set `PUBLIC_BASE_URL=http://localhost:8000` while testing in the simulator, or the
+fake sign-in sheets open your tunnel host instead.

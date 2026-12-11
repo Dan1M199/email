@@ -28,7 +28,7 @@ struct LaterView: View {
             }
             .padding(.horizontal, DS.Space.screenH)
             .padding(.top, DS.Space.topInset)
-            .padding(.bottom, DS.Size.barItem + 48)
+            .padding(.bottom, DS.Space.barClearance)
         }
         .scrollIndicators(.hidden)
         .background(DS.Color.bg)
@@ -39,14 +39,14 @@ struct LaterView: View {
         switch segment {
         case .waiting:
             if store.waiting.isEmpty {
-                EmptyStateCard(systemImage: "paperplane", title: "Nobody to chase", message: "Sent mail that’s waiting on a reply shows up here.")
+                EmptyStateCard(icon: .pm(.send), title: "Nobody to chase", message: "Sent mail that’s waiting on a reply shows up here.")
             } else {
                 ForEach(store.waiting) { item in waitingRow(item) }
             }
         case .snoozed:
-            mailList(store.snoozedMails, empty: ("moon.zzz", "Nothing snoozed", "Snoozed mail waits here until it’s due."))
+            mailList(store.snoozedMails, empty: (.pm(.snooze), "Nothing snoozed", "Snoozed mail waits here until it’s due."))
         case .pinned:
-            mailList(store.pinnedMails, empty: ("pin", "Nothing pinned", "Pin mail you want to keep close."))
+            mailList(store.pinnedMails, empty: (.pm(.pin), "Nothing pinned", "Pin mail you want to keep close."))
         }
     }
 
@@ -75,9 +75,9 @@ struct LaterView: View {
     }
 
     @ViewBuilder
-    private func mailList(_ mails: [Mail], empty: (String, String, String)) -> some View {
+    private func mailList(_ mails: [Mail], empty: (Glyph, String, String)) -> some View {
         if mails.isEmpty {
-            EmptyStateCard(systemImage: empty.0, title: empty.1, message: empty.2)
+            EmptyStateCard(icon: empty.0, title: empty.1, message: empty.2)
         } else {
             let ids = mails.map(\.id)
             LazyVStack(spacing: DS.Space.rowGap) {
@@ -101,14 +101,14 @@ struct TodayView: View {
             VStack(alignment: .leading, spacing: DS.Space.stack) {
                 TabTitle(title: "Today", subline: LocalizedStringKey(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day())))
                 if store.events.isEmpty {
-                    EmptyStateCard(systemImage: "calendar", title: "Nothing today", message: "Meetings and invites from your mail show up here.")
+                    EmptyStateCard(icon: .pm(.today), title: "Nothing today", message: "Meetings and invites from your mail show up here.")
                 } else {
                     ForEach(store.events) { event in eventCard(event) }
                 }
             }
             .padding(.horizontal, DS.Space.screenH)
             .padding(.top, DS.Space.topInset)
-            .padding(.bottom, DS.Size.barItem + 48)
+            .padding(.bottom, DS.Space.barClearance)
         }
         .scrollIndicators(.hidden)
         .background(DS.Color.bg)
@@ -133,14 +133,14 @@ struct TodayView: View {
             if event.isInvite {
                 if let response {
                     Tag(title: response ? "Accepted" : "Declined", variant: response ? .soft : .outline)
-                        .padding(.top, 4)
+                        .padding(.top, DS.Space.s4)
                 } else {
                     HStack(spacing: DS.Space.rowGap) {
                         PrimaryButton(title: "Accept", size: .small) { respond(event, accept: true) }
                             .fixedSize()
                         OutlineButton(title: "Decline") { respond(event, accept: false) }
                     }
-                    .padding(.top, 4)
+                    .padding(.top, DS.Space.s4)
                 }
             }
         }
@@ -183,7 +183,7 @@ struct ComposeView: View {
                 Spacer()
                 Text(router.composeDraft.replyToID == nil ? "New email" : "Reply").textStyle(.section)
                 Spacer()
-                IconButton(systemName: "arrow.up", accessibilityLabel: "Send", variant: .filled, action: send)
+                IconButton(.send, accessibilityLabel: "Send", variant: .filled, action: send)
                 .disabled(!canSend)
                 .opacity(canSend ? 1 : 0.4)
             }
@@ -203,11 +203,11 @@ struct ComposeView: View {
                     Text("From \(sender?.email ?? "no account")")
                         .textStyle(DS.TextStyle.label.weight(.bold))
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 12, weight: .heavy))
+                        .font(.system(size: DS.Icon.inlineChevron, weight: .heavy))
                 }
                 .foregroundStyle(DS.Color.ink)
-                .padding(.leading, 8)
-                .padding(.trailing, 14)
+                .padding(.leading, DS.Space.s8)
+                .padding(.trailing, DS.Space.s16)
                 .frame(minHeight: DS.Size.minHit)
                 .background(DS.Color.card, in: Capsule())
             }
@@ -277,7 +277,7 @@ struct ComposeView: View {
             .font(DS.Font.bitter(16, .regular))
             .foregroundStyle(DS.Color.ink)
             .focused($focusedField, equals: field)
-            .padding(.horizontal, 18)
+            .padding(.horizontal, DS.Space.s16)
             .frame(height: DS.Size.fieldSearch)
             .background(DS.Color.card, in: Capsule())
     }

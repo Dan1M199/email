@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct AskView: View {
     @Environment(MailStore.self) private var store
@@ -14,8 +15,8 @@ struct AskView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: DS.Space.stackAsk) {
-                    TabTitle(title: "Ask", subline: "Searches Gmail, iCloud and Outlook") {
+                VStack(alignment: .leading, spacing: DS.Space.stack) {
+                    TabTitle(title: "Ask", subline: "your inbox anything, or just search") {
                         if !store.askTurns.isEmpty {
                             Button("Clear") {
                                 withAnimation(DS.Motion.quick) { store.askTurns.removeAll() }
@@ -37,14 +38,20 @@ struct AskView: View {
                         AnswerSkeleton()
                     }
 
-                    tryAsking
+                    if showsExamples {
+                        AskExamplesCard(onPick: pick)
+                            .transition(.opacity.combined(with: .offset(y: DS.Space.s8)))
+                    } else {
+                        tryAsking
+                    }
                     Color.clear.frame(height: 1).id(bottomAnchor)
                 }
                 .padding(.horizontal, DS.Space.screenH)
                 .padding(.top, DS.Space.topInset)
-                .padding(.bottom, 200)
+                .padding(.bottom, DS.Fade.ask)
                 .contentShape(Rectangle())
                 .onTapGesture { inputFocused = false }
+                .animation(DS.Motion.quick, value: showsExamples)
             }
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.immediately)
@@ -65,23 +72,49 @@ struct AskView: View {
         .overlay(alignment: .bottom) {
             ZStack(alignment: .bottom) {
                 // Fade sits behind the input (and the bottom bar), never over it.
-                BottomFade(height: 190)
-                    .ignoresSafeArea(.container, edges: .bottom)
-                askInput
+                // With the keyboard up there's no bar to clear, so the fade only covers the input's
+                // own band; the full height would wash out the content just above it.
+                BottomFade(height: inputFocused ? DS.Size.fieldAsk + DS.Space.s32 : DS.Fade.ask)
+                HStack(spacing: DS.Space.s8) {
+                    if inputFocused {
+                        collapseButton
+                            .transition(.scale(scale: 0.6).combined(with: .opacity))
+                    }
+                    askInput
+                }
                     .padding(.horizontal, DS.Space.rowPadH)
                     .padding(.bottom, inputFocused ? DS.Space.rowGap : DS.Size.barItem + DS.Space.inner)
             }
             .animation(DS.Motion.standard, value: inputFocused)
         }
         .onChange(of: router.askFocusRequest) {
+            guard router.tab == .ask else { return }
             inputFocused = true
         }
         .onChange(of: router.tab) { _, tab in
-            if tab != .ask { inputFocused = false }
+            guard tab != .ask else { return }
+            inputFocused = false
+            // A focus set and cleared before the keyboard finishes rising can leave it up over the
+            // Inbox; resigning outright guarantees it never outlives the tab.
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
     }
 
-    // MARK: - Try asking
+    // MARK: - Examples (empty state)
+
+    /// Nothing asked and nothing typed: show what Ask can do.
+    private var showsExamples: Bool {
+        store.askTurns.isEmpty && pendingQuestion == nil
+            && input.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    /// An example goes into the box (not sent), so it can be edited first.
+    private func pick(_ question: String) {
+        input = question
+        inputFocused = true
+    }
+
+    // MARK: - Try asking (follow-ups under an answer)
 
     @ViewBuilder
     private var tryAsking: some View {
@@ -96,7 +129,7 @@ struct AskView: View {
                             .textStyle(DS.TextStyle.label.weight(.bold))
                             .multilineTextAlignment(.leading)
                             .foregroundStyle(DS.Color.ink)
-                            .padding(.vertical, 10)
+                            .padding(.vertical, DS.Space.s12)
                             .padding(.horizontal, DS.Space.rowPadH)
                             .frame(maxWidth: .infinity, minHeight: DS.Size.minHit, alignment: .leading)
                             .background(DS.Color.card, in: .ds(DS.Radius.r22))
@@ -111,10 +144,27 @@ struct AskView: View {
 
     // MARK: - Input
 
+    /// Shown while typing: puts the keyboard away so the bottom bar comes back (to change tabs or
+    /// just read). Tapping empty space or scrolling does the same, but neither is visible.
+    private var collapseButton: some View {
+        Button {
+            inputFocused = false
+        } label: {
+            Image(systemName: "chevron.down")
+                .font(.system(size: DS.Icon.small, weight: .semibold))
+                .foregroundStyle(DS.Color.ink)
+                .frame(width: DS.Size.fieldAsk, height: DS.Size.fieldAsk)
+                .background(DS.Color.card, in: Circle())
+                .overlay { Circle().strokeBorder(DS.Color.line, lineWidth: DS.Border.hairline) }
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel("Hide keyboard")
+    }
+
     private var askInput: some View {
         HStack(spacing: DS.Space.rowGap) {
             TextField(text: $input) {
-                Text("Ask your inbox anything").foregroundStyle(DS.Color.muted)
+                Text("Ask or search…").foregroundStyle(DS.Color.muted)
             }
                 .font(DS.Font.bitter(16, .regular))
                 .foregroundStyle(DS.Color.ink)
@@ -134,8 +184,8 @@ struct AskView: View {
             .buttonStyle(PressableStyle())
             .accessibilityLabel("Voice input")
         }
-        .padding(.leading, 18)
-        .padding(.trailing, 6)
+        .padding(.leading, DS.Space.s16)
+        .padding(.trailing, DS.Space.s4)
         .frame(height: DS.Size.fieldAsk)
         .background(DS.Color.card, in: Capsule())
         .overlay { Capsule().strokeBorder(DS.Color.primary, lineWidth: DS.Border.emphasis) }
@@ -155,6 +205,79 @@ struct AskView: View {
 
 // MARK: - Pieces
 
+/// The empty Ask screen's one card: four example questions, one per thing Ask does (dates in
+/// notices, totals across receipts, orders in transit, plain keyword search). Tapping one fills the box.
+private struct AskExamplesCard: View {
+    let onPick: (String) -> Void
+
+    // TODO(spec): C9 "Try asking" — build these from recent mail once Ask is on the AI path (M7).
+    private static let examples: [(icon: PMIcon, question: String, hint: String)] = [
+        (.today, "When does my car registration expire?", "Finds the date inside a notice"),
+        (.bills, "How much did I spend on Amazon in November?", "Adds up receipts, after refunds"),
+        (.package, "Where's the package I ordered last week?", "Tracks orders across accounts"),
+        (.ask, "uber receipts", "Or type a few words to search"),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Space.s8) {
+            HStack(spacing: DS.Space.s8) {
+                PMIconView(.sparkle, size: DS.Icon.label)
+                    .foregroundStyle(DS.Color.link)
+                Text("Things you can ask")
+                    .textStyle(.cardTitle)
+                    .foregroundStyle(DS.Color.ink)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+
+            VStack(spacing: 0) {
+                ForEach(Array(Self.examples.enumerated()), id: \.offset) { index, example in
+                    if index > 0 {
+                        Rectangle()
+                            .fill(DS.Color.line)
+                            .frame(height: DS.Border.hairline)
+                            .padding(.leading, DS.Size.buttonXS + DS.Space.s12)
+                    }
+                    row(example.icon, example.question, example.hint)
+                }
+            }
+        }
+        .padding(DS.Space.s16)
+        .background(DS.Color.card, in: .ds(DS.Radius.r30))
+    }
+
+    private func row(_ icon: PMIcon, _ question: String, _ hint: String) -> some View {
+        Button { onPick(question) } label: {
+            HStack(spacing: DS.Space.s12) {
+                PMIconView(icon, size: DS.Icon.small)
+                    .foregroundStyle(DS.Color.softInk)
+                    .frame(width: DS.Size.buttonXS, height: DS.Size.buttonXS)
+                    .background(DS.Color.soft, in: Circle())
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(question)
+                        .textStyle(DS.TextStyle.label.weight(.bold))
+                        .foregroundStyle(DS.Color.ink)
+                    Text(hint)
+                        .textStyle(.caption)
+                        .foregroundStyle(DS.Color.muted)
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                // Same cue as system search suggestions: this fills the field.
+                Image(systemName: "arrow.up.left")
+                    .font(.system(size: DS.Icon.label, weight: .semibold))
+                    .foregroundStyle(DS.Color.muted)
+            }
+            .padding(.vertical, DS.Space.s12)
+            .frame(minHeight: DS.Size.minHit)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle(scale: 0.98))
+        .accessibilityLabel(question)
+        .accessibilityHint("Puts this question in the box. \(hint).")
+    }
+}
+
 private struct QuestionBubble: View {
     let text: String
 
@@ -163,8 +286,8 @@ private struct QuestionBubble: View {
             .font(DS.Font.bitter(16, .semibold))
             .lineHeight(.multiple(factor: 1.4))
             .foregroundStyle(DS.Color.bg)
-            .padding(.vertical, 14)
-            .padding(.horizontal, 18)
+            .padding(.vertical, DS.Space.s12)
+            .padding(.horizontal, DS.Space.s16)
             .background(DS.Color.ink, in: .ds(DS.Radius.r24))
             .frame(maxWidth: 324, alignment: .trailing)
             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -194,9 +317,8 @@ private struct AskResponseView: View {
     private func answerCard(_ qa: AskQA) -> some View {
         let sources = qa.sourceIDs.compactMap { store.mail(id: $0) }
         return VStack(alignment: .leading, spacing: DS.Space.inner) {
-            HStack(spacing: 6) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: DS.Icon.label, weight: .semibold))
+            HStack(spacing: DS.Space.tight) {
+                PMIconView(.sparkle, size: DS.Icon.label)
                 Text(qa.sourceIDs.count == 1 ? "Answer from 1 email" : "Answer from \(qa.sourceIDs.count) emails")
                     .font(DS.Font.bitter(13, .extraBold, relativeTo: .footnote))
             }
@@ -223,7 +345,7 @@ private struct AskResponseView: View {
             }
             .buttonStyle(.plain)
         }
-        .padding(DS.Space.cardPadAnswer)
+        .padding(DS.Space.cardPadHero)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(DS.Color.card, in: .ds(DS.Radius.r30))
     }
@@ -249,7 +371,7 @@ private struct AskResponseView: View {
                     .foregroundStyle(DS.Color.muted)
             }
             .foregroundStyle(DS.Color.ink)
-            .padding(.vertical, 10)
+            .padding(.vertical, DS.Space.s8)
             .padding(.horizontal, DS.Space.inner)
             .background(DS.Color.sunkenSoft, in: .ds(DS.Radius.r22))
         }

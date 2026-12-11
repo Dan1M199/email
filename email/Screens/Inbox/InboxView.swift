@@ -11,6 +11,8 @@ struct InboxView: View {
     /// Pull distance lives in its own observable so only the indicator redraws while pulling;
     /// ordinary scrolling never re-renders the Inbox (keeps scrolling at 120 Hz).
     @State private var pull = PullMetrics()
+    /// How far the large title has scrolled away (0…1); read only by the title's own modifier.
+    @State private var titleCollapse = TitleCollapse()
     @State private var showsCompactHeader = false
     @State private var isInteracting = false
     @State private var refresh = RefreshPhase.idle
@@ -36,13 +38,14 @@ struct InboxView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.Space.stack) {
                     header
+                        .modifier(CollapsingTitle(metrics: titleCollapse, reduceMotion: reduceMotion))
                         .id(ScrollAnchor.top)
                         .zIndex(1)
                     belowHeader
                 }
                 .padding(.horizontal, DS.Space.screenH)
                 .padding(.top, DS.Space.topInset + (refresh == .idle ? 0 : RefreshIndicator.reservedHeight))
-                .padding(.bottom, DS.Size.barItem + 48)
+                .padding(.bottom, DS.Space.barClearance)
                 .background {
                     // C4.4: tapping empty space leaves multi-select.
                     if router.isSelecting {
@@ -75,6 +78,10 @@ struct InboxView: View {
             } action: { _, offset in
                 let newPull = max(-offset, 0)
                 if newPull != pull.distance { pull.distance = newPull }
+                // Clamped, so scrolling further down the list writes nothing.
+                let collapse = min(max(offset / DS.Size.compactHeaderOffset, 0), 1)
+                if collapse != titleCollapse.progress { titleCollapse.progress = collapse }
+                updateBarMinimized(offset: offset)
                 let compact = offset > DS.Size.compactHeaderOffset
                 if compact != showsCompactHeader { showsCompactHeader = compact }
                 if -offset >= DS.Size.refreshTrigger && isInteracting && refresh == .idle {
@@ -92,8 +99,8 @@ struct InboxView: View {
                 RefreshIndicator(phase: refresh, metrics: pull)
             }
             .overlay(alignment: .top) {
-                compactHeader(proxy: proxy)
-                    .animation(motion(DS.Motion.quick), value: showsCompactHeader)
+                compactHeader
+                    .animation(motion(DS.Motion.standard), value: showsCompactHeader)
             }
             .onChange(of: router.switcherOpenRequest) {
                 // Long-press on the Inbox tab or a tap on the compact title: back to the top, then open.
@@ -131,7 +138,6 @@ struct InboxView: View {
     private var belowHeader: some View {
         VStack(alignment: .leading, spacing: DS.Space.stack) {
             Group {
-                SearchFieldButton { router.openAsk(focus: true) }
                 if store.filter.isActive {
                     activeFilterRow
                 }
@@ -205,24 +211,26 @@ struct InboxView: View {
     }
 
     private var standardHeader: some View {
-        HStack(alignment: .bottom, spacing: DS.Space.inner) {
-            VStack(alignment: .leading, spacing: 4) {
-                subline
+        // Page-title grid (Dec 10): the 44 pt title row first, the subline 4 pt under it, trailing items
+        // aligned to the title row. Same as Ask's `TabTitle`.
+        HStack(alignment: .top, spacing: DS.Space.inner) {
+            VStack(alignment: .leading, spacing: DS.Space.tight) {
                 AccountSwitcher(maxPanelHeight: viewportHeight - DS.Switcher.panelBottomClearance) { direction in
                     mailboxDirection = direction
                 }
+                subline
+                    // The open panel grows over this line; fade it so the date never shows through.
+                    .animation(DS.Motion.quick) { $0.opacity(router.showSwitcher ? 0 : 1) }
             }
             // The open panel hangs off the title and must draw over the avatar and the content below.
             .zIndex(1)
             .accessibilityAction(named: "Refresh") { startRefresh() }
             Spacer(minLength: 0)
-            Button {
-                router.showAvatarMenu.toggle()
-            } label: {
-                Avatar(initials: "DM", fill: DS.Color.primary, textColor: DS.Color.onPrimary)
-            }
-            .buttonStyle(PressableStyle())
-            .accessibilityLabel("Account menu")
+            AvatarMenu(
+                cleanupCount: store.cleanup.remaining,
+                onCleanup: { router.push(.cleanup) },
+                onSettings: { router.push(.settings) }
+            )
             // Tucked away while the account panel covers it, so no sliver peeks past its corner.
             .animation(DS.Motion.quick) { $0.opacity(router.showSwitcher ? 0 : 1) }
         }
@@ -254,7 +262,7 @@ struct InboxView: View {
                     .contentTransition(.identity)
             }
         }
-        .textStyle(.label)
+        .textStyle(.pageSubline)
         .foregroundStyle(DS.Color.muted)
         .lineLimit(1)
         .accessibilityElement(children: .ignore)
@@ -273,26 +281,26 @@ struct InboxView: View {
     private var selectionHeader: some View {
         let ids = displayedIDs
         let allSelected = !ids.isEmpty && Set(ids).isSubset(of: router.selectedIDs)
-        return HStack(alignment: .bottom, spacing: DS.Space.inner) {
-            VStack(alignment: .leading, spacing: 4) {
+        return HStack(alignment: .top, spacing: DS.Space.inner) {
+            VStack(alignment: .leading, spacing: DS.Space.tight) {
+                Text(selectionTitle)
+                    .textStyle(.pageTitle)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .contentTransition(.numericText())
+                    .frame(minHeight: DS.Size.minHit, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
                 Button {
                     withAnimation(DS.Motion.quick) {
                         router.selectedIDs = allSelected ? [] : Set(ids)
                     }
                 } label: {
                     Text(allSelected ? "Deselect all" : "Select all in view")
-                        .textStyle(DS.TextStyle.label.weight(.extraBold))
+                        .textStyle(DS.TextStyle.pageSubline)
                         .foregroundStyle(DS.Color.link)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                Text(selectionTitle)
-                    .textStyle(.displayL)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .contentTransition(.numericText())
-                    .frame(minHeight: DS.Size.minHit, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
             }
             Spacer(minLength: 0)
             doneButton
@@ -324,55 +332,117 @@ struct InboxView: View {
 
     // MARK: - Compact header (C4.5)
 
-    /// Pins under the status bar once the large title scrolls away: inline title + summary strip.
+    /// Pins under the status bar once the large title scrolls away: a small centered title (tap to
+    /// switch mailbox) over the summary line. The title condenses in from the large title's corner
+    /// while the bar's background fades in on its own, so only the words travel.
     @ViewBuilder
-    private func compactHeader(proxy: ScrollViewProxy) -> some View {
-        if showsCompactHeader {
-            HStack(spacing: DS.Space.rowGap) {
-                if router.isSelecting {
-                    Text(selectionTitle)
-                        .textStyle(.titleS)
-                        .lineLimit(1)
-                        .contentTransition(.numericText())
-                    Spacer(minLength: DS.Space.rowGap)
+    private var compactHeader: some View {
+        // The bar sizes the header; its background is laid out in the bar's frame (a flexible `bg`
+        // laid out on its own would fill the whole overlay and blank the screen).
+        ZStack(alignment: .top) {
+            if showsCompactHeader {
+                compactBar
+                    .transition(reduceMotion ? .opacity : .modifier(
+                        active: CompactTitleEntrance(progress: 0),
+                        identity: CompactTitleEntrance(progress: 1)
+                    ))
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .background(alignment: .top) {
+            if showsCompactHeader {
+                compactBackground
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    private var compactBar: some View {
+        ZStack {
+            if router.isSelecting {
+                Text(selectionTitle)
+                    .textStyle(.cardTitle)
+                    .lineLimit(1)
+                    .contentTransition(.numericText())
+                    .padding(.horizontal, DS.Size.barItem + DS.Space.screenH)
+                    .frame(minHeight: DS.Size.minHit)
+                    .accessibilityAddTraits(.isHeader)
+                HStack {
+                    Spacer(minLength: 0)
                     doneButton
-                } else {
-                    Button {
-                        router.switcherOpenRequest += 1
-                    } label: {
-                        HStack(spacing: 6) {
+                }
+            } else {
+                // Date on the leading side, the last sync on the trailing side (gone after 5 s); the
+                // title stays centered between them.
+                HStack(alignment: .center, spacing: DS.Space.s8) {
+                    CompactSideText(top: Date.now.formatted(.dateTime.weekday(.abbreviated)),
+                                    bottom: Date.now.formatted(.dateTime.month(.abbreviated).day()),
+                                    alignment: .leading)
+                    Spacer(minLength: 0)
+                    if let synced = store.sync?.lastSyncedAt {
+                        UpdatedStamp(date: synced)
+                    }
+                }
+                Button {
+                    router.switcherOpenRequest += 1
+                } label: {
+                    VStack(spacing: 0) {
+                        HStack(spacing: DS.Space.tight) {
                             Text(store.viewTitle)
-                                .textStyle(.titleS)
+                                .textStyle(.cardTitle)
                                 .lineLimit(1)
                             Image(systemName: "chevron.down")
-                                .font(.system(size: DS.Icon.label, weight: .heavy))
+                                .font(.system(size: DS.Icon.inlineChevron, weight: .heavy))
                         }
                         .foregroundStyle(DS.Color.ink)
-                        .frame(minHeight: DS.Size.minHit)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressableStyle(scale: 0.98))
-                    .accessibilityLabel("Switch mailbox, showing \(store.viewTitle)")
-                    Spacer(minLength: DS.Space.rowGap)
-                    Button {
-                        withAnimation(motion(DS.Motion.standard)) { proxy.scrollTo(ScrollAnchor.top, anchor: .top) }
-                    } label: {
                         Text(summaryStrip)
-                            .textStyle(DS.TextStyle.label.weight(.extraBold))
-                            .foregroundStyle(DS.Color.softInk)
+                            .textStyle(.label)
+                            .foregroundStyle(DS.Color.muted)
                             .lineLimit(1)
-                            .padding(.horizontal, DS.Space.inner)
-                            .frame(minHeight: DS.Size.buttonXS)
-                            .background(DS.Color.soft, in: Capsule())
+                            .contentTransition(.numericText())
                     }
-                    .buttonStyle(PressableStyle())
-                    .accessibilityHint("Scrolls to the top")
+                    .padding(.horizontal, DS.Space.inner)
+                    .frame(minHeight: DS.Size.minHit)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(PressableStyle(scale: 0.98))
+                .accessibilityLabel("Switch mailbox, showing \(store.viewTitle), \(summaryStrip)")
             }
-            .padding(.horizontal, DS.Space.screenH)
-            .padding(.vertical, 4)
-            .background(DS.Color.bg.ignoresSafeArea(edges: .top))
-            .transition(.opacity)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, DS.Space.screenH)
+        .padding(.bottom, DS.Space.s4)
+    }
+
+    /// `bg` up through the status bar, ending in rounded bottom corners with a feathered edge, so the
+    /// list slides under a soft shape instead of a hard line.
+    private var compactBackground: some View {
+        ZStack(alignment: .top) {
+            UnevenRoundedRectangle(
+                bottomLeadingRadius: DS.CompactHeader.bottomRadius,
+                bottomTrailingRadius: DS.CompactHeader.bottomRadius,
+                style: .continuous
+            )
+            .fill(DS.Color.bg)
+            .padding(.bottom, -DS.CompactHeader.backgroundBleed)
+            .blur(radius: DS.CompactHeader.feather)
+            // Solid above the corners, so the feather only softens the bottom edge and corners.
+            DS.Color.bg
+                .padding(.bottom, DS.CompactHeader.bottomRadius)
+        }
+        .ignoresSafeArea(edges: .top)
+        .allowsHitTesting(false)
+    }
+
+    /// The bottom bar shrinks while scrolling down the list and comes back on any scroll up or near
+    /// the top. Only the direction flips are written, so the Inbox never re-renders per frame.
+    private func updateBarMinimized(offset: CGFloat) {
+        let delta = offset - titleCollapse.lastOffset
+        guard abs(delta) >= DS.Bar.scrollSlop || offset <= DS.Size.compactHeaderOffset else { return }
+        titleCollapse.lastOffset = offset
+        let minimized = offset > DS.Size.compactHeaderOffset && delta > 0
+        if minimized != router.barMinimized {
+            withAnimation(motion(DS.Motion.standard)) { router.barMinimized = minimized }
         }
     }
 
@@ -434,33 +504,40 @@ struct InboxView: View {
 
     // MARK: - List
 
-    /// Priority (up to 4) then everything else; a flat list when filtered or outside the inbox.
-    private var sections: (priority: [Mail], rest: [Mail]) {
+    /// Pinned (newest first, until unpinned), then Priority (up to 4), then everything else.
+    /// A flat list in the chosen sort when filtered or outside the inbox.
+    private var sections: (pinned: [Mail], priority: [Mail], rest: [Mail]) {
         let mails = store.visibleMails
-        guard !store.filter.isActive, store.mailbox.isInbox else { return ([], mails) }
-        let priority = Array(mails.filter { $0.priority.isPriority }.prefix(4))
+        guard !store.filter.isActive, store.mailbox.isInbox else { return ([], [], mails) }
+        let pinned = mails.filter(\.isPinned)
+        let unpinned = mails.filter { !$0.isPinned }
+        let priority = Array(unpinned.filter { $0.priority.isPriority }.prefix(4))
         let priorityIDs = Set(priority.map(\.id))
-        return (priority, mails.filter { !priorityIDs.contains($0.id) })
+        return (pinned, priority, unpinned.filter { !priorityIDs.contains($0.id) })
     }
 
     /// Row IDs in on-screen order (paging context, Select all, range select).
     private var displayedIDs: [String] {
         let sections = sections
-        return (sections.priority + sections.rest).map(\.id)
+        return (sections.pinned + sections.priority + sections.rest).map(\.id)
     }
 
     @ViewBuilder
     private var messageList: some View {
-        let (priority, rest) = sections
-        let ordered = (priority + rest).map(\.id)
+        let (pinned, priority, rest) = sections
+        let ordered = (pinned + priority + rest).map(\.id)
         if !store.mailbox.isLocal {
             folderList(rest, context: ordered)
         } else if ordered.isEmpty {
             emptyState
         } else if store.filter.isActive || !store.mailbox.isInbox {
             SectionHeader(title: rest.count == 1 ? "1 email" : "\(rest.count) emails")
-            rows(rest, context: ordered)
+            rows(rest, context: ordered, byDate: true)
         } else {
+            if !pinned.isEmpty {
+                SectionHeader(title: "Pinned")
+                rows(pinned, context: ordered)
+            }
             if !priority.isEmpty {
                 SectionHeader(title: "Priority", actionTitle: "See all") {
                     withAnimation(DS.Motion.quick) { store.filter.sort = .priority }
@@ -468,9 +545,8 @@ struct InboxView: View {
                 rows(priority, context: ordered)
             }
             if !rest.isEmpty {
-                SectionHeader(title: priority.isEmpty ? "Latest" : "Everything else")
-                    .padding(.top, priority.isEmpty ? 0 : DS.Space.rowGap)
-                rows(rest, context: ordered)
+                SectionHeader(title: priority.isEmpty && pinned.isEmpty ? "Latest" : "Everything else")
+                rows(rest, context: ordered, byDate: true)
             }
         }
     }
@@ -490,7 +566,7 @@ struct InboxView: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Loading \(name)")
             case let .failed(message):
-                EmptyStateCard(systemImage: "exclamationmark", title: "Couldn't load \(name)", message: message, actionTitle: "Try again") {
+                EmptyStateCard(icon: .sf("exclamationmark"), title: "Couldn't load \(name)", message: message, actionTitle: "Try again") {
                     Task { await store.reloadFeed() }
                 }
             case .loaded:
@@ -498,7 +574,7 @@ struct InboxView: View {
                     emptyState
                 } else {
                     EmptyStateCard(
-                        systemImage: folder.systemImage,
+                        icon: folder.icon,
                         title: folder.role?.emptyTitle ?? "Nothing in \(name)",
                         message: folder.role?.emptyMessage ?? "Mail you file under \(name) shows up here."
                     )
@@ -506,7 +582,7 @@ struct InboxView: View {
             }
         } else {
             SectionHeader(title: mails.count == 1 ? "1 email" : "\(mails.count)\(store.feedCursor == nil ? "" : "+") emails")
-            rows(mails, context: context) { mail in
+            rows(mails, context: context, byDate: true) { mail in
                 // Ask for the next page about a screen ahead of the end, not at it.
                 if mails.count > Self.pageLookahead, mail.id == mails[mails.count - Self.pageLookahead].id {
                     Task { await store.loadMoreFeed() }
@@ -553,16 +629,28 @@ struct InboxView: View {
     /// Rows from the end at which a folder asks for its next page.
     private static let pageLookahead = 8
 
-    private func rows(_ mails: [Mail], context: [String], onRowAppear: @escaping (Mail) -> Void = { _ in }) -> some View {
-        LazyVStack(spacing: DS.Space.rowGap) {
-            ForEach(mails) { mail in
-                MailListRow(mail: mail, context: context, allowsSelection: true, zoomPrefix: "inbox")
-                    .onAppear { onRowAppear(mail) }
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.contentSpace)) } action: { frame in
-                        rowFrames.frames[mail.id] = frame
-                    }
-                    .onDisappear { rowFrames.frames[mail.id] = nil }
-                    .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.98)), removal: .opacity))
+    /// Whether the main list breaks into date groups: only when it's in date order.
+    private var groupsByDate: Bool {
+        store.filter.sort == .newest || store.filter.sort == .oldest
+    }
+
+    private func rows(_ mails: [Mail], context: [String], byDate: Bool = false, onRowAppear: @escaping (Mail) -> Void = { _ in }) -> some View {
+        let groups = byDate && groupsByDate ? MailDateGroup.group(mails) : [MailDateGroup(title: "", mails: mails)]
+        return LazyVStack(spacing: DS.Space.rowGap) {
+            ForEach(groups) { group in
+                if !group.title.isEmpty {
+                    DateGroupLabel(title: group.title, isFirst: group.id == groups.first?.id)
+                        .transition(.opacity)
+                }
+                ForEach(group.mails) { mail in
+                    MailListRow(mail: mail, context: context, allowsSelection: true, zoomPrefix: "inbox")
+                        .onAppear { onRowAppear(mail) }
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.contentSpace)) } action: { frame in
+                            rowFrames.frames[mail.id] = frame
+                        }
+                        .onDisappear { rowFrames.frames[mail.id] = nil }
+                        .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.98)), removal: .opacity))
+                }
             }
         }
     }
@@ -611,7 +699,7 @@ struct InboxView: View {
     private var emptyState: some View {
         if store.filter.isActive {
             EmptyStateCard(
-                systemImage: "line.3.horizontal.decrease",
+                icon: .pm(.filter),
                 title: "No emails match",
                 message: "Try removing a filter.",
                 actionTitle: "Clear filters"
@@ -621,11 +709,11 @@ struct InboxView: View {
                 toasts.show("Filters cleared") { store.filter = previous }
             }
         } else if let role = store.mailbox.folder.role, role != .inbox {
-            EmptyStateCard(systemImage: role.systemImage, title: role.emptyTitle, message: role.emptyMessage)
+            EmptyStateCard(icon: role.icon, title: role.emptyTitle, message: role.emptyMessage)
         } else if store.mailbox.scope != .all {
             let name = store.name(of: store.mailbox.scope)
             EmptyStateCard(
-                systemImage: "tray",
+                icon: .pm(.inbox),
                 title: "No \(name) mail",
                 message: "Everything from \(name) is handled.",
                 actionTitle: "Show all mail"
@@ -633,8 +721,96 @@ struct InboxView: View {
                 withAnimation(DS.Motion.quick) { store.selectAccount(.all) }
             }
         } else {
-            EmptyStateCard(systemImage: "checkmark", title: "Inbox zero", message: "Nothing left. Enjoy the quiet.")
+            EmptyStateCard(icon: .sf("checkmark"), title: "Inbox zero", message: "Nothing left. Enjoy the quiet.")
         }
+    }
+}
+
+// MARK: - Title collapse (C4.5)
+
+/// How far the large title has scrolled away, 0…1. Written from the scroll observer; only
+/// `CollapsingTitle` reads it, so scrolling re-renders that one modifier, never the Inbox.
+@Observable
+final class TitleCollapse {
+    var progress: CGFloat = 0
+    /// Last offset the bar's scroll direction was measured from.
+    @ObservationIgnored var lastOffset: CGFloat = 0
+}
+
+/// The large title tracks the finger as it scrolls off: it fades and shrinks toward its leading edge.
+/// Reduce Motion keeps the fade only.
+private struct CollapsingTitle: ViewModifier {
+    let metrics: TitleCollapse
+    let reduceMotion: Bool
+
+    func body(content: Content) -> some View {
+        let progress = metrics.progress
+        let scale = reduceMotion ? 1 : 1 - (1 - DS.CompactHeader.largeTitleScale) * progress
+        content
+            .scaleEffect(scale, anchor: .leading)
+            .opacity(1 - progress)
+    }
+}
+
+/// The compact title arriving from where the large one left: larger, toward the leading corner and
+/// slightly lower, blurred and clear, settling into place on the `standard` spring.
+private struct CompactTitleEntrance: ViewModifier, Animatable {
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let away = 1 - progress
+        let offset = DS.CompactHeader.enterOffset
+        content
+            .scaleEffect(1 + (DS.CompactHeader.enterScale - 1) * away)
+            .offset(x: offset.width * away, y: offset.height * away)
+            .blur(radius: DS.CompactHeader.enterBlur * max(away, 0))
+            .opacity(min(max(progress, 0), 1))
+    }
+}
+
+/// Two short lines on a side of the compact bar, matching the title + summary rhythm in the middle.
+private struct CompactSideText: View {
+    let top: String
+    let bottom: String
+    let alignment: HorizontalAlignment
+
+    var body: some View {
+        VStack(alignment: alignment, spacing: 0) {
+            Text(top)
+            Text(bottom)
+        }
+        .textStyle(.label)
+        .foregroundStyle(DS.Color.muted)
+        .lineLimit(1)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// "Updated · 2:41 PM" on the bar's trailing side. Shows each time the compact bar appears, then
+/// fades after `stampHold`. Polling syncs don't bring it back, so it never flickers while reading.
+private struct UpdatedStamp: View {
+    let date: Date
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isVisible = true
+
+    var body: some View {
+        CompactSideText(top: "Updated",
+                        bottom: date.formatted(date: .omitted, time: .shortened),
+                        alignment: .trailing)
+            .opacity(isVisible ? 1 : 0)
+            .blur(radius: isVisible || reduceMotion ? 0 : DS.Focus.blur)
+            .accessibilityHidden(!isVisible)
+            .task {
+                try? await Task.sleep(for: DS.CompactHeader.stampHold)
+                withAnimation(DS.Motion.resolve(DS.Motion.standard, reduceMotion: reduceMotion)) {
+                    isVisible = false
+                }
+            }
     }
 }
 
@@ -682,8 +858,7 @@ struct RefreshIndicator: View {
             switch phase {
             case .idle:
                 if pull > 4 {
-                    Image(systemName: "arrow.down")
-                        .font(.system(size: DS.Icon.label, weight: .bold))
+                    PMIconView(.sync, size: DS.Icon.label)
                         .frame(width: Self.height, height: Self.height)
                         .background(DS.Color.card, in: Circle())
                         .overlay { Circle().strokeBorder(DS.Color.line, lineWidth: DS.Border.hairline) }
@@ -701,8 +876,7 @@ struct RefreshIndicator: View {
                                 .tint(DS.Color.ink)
                                 .transition(.blurReplace)
                         } else {
-                            Image(systemName: phase == .done ? "checkmark" : phase == .offline ? "wifi.slash" : "exclamationmark")
-                                .font(.system(size: DS.Icon.label, weight: .bold))
+                            GlyphView(phase == .done ? .sf("checkmark") : phase == .offline ? .pm(.offline) : .sf("exclamationmark"), size: DS.Icon.label, weight: .bold)
                                 .foregroundStyle(phase == .done ? DS.Color.primary : DS.Color.muted)
                                 .successPulse(phase == .done)
                                 .transition(.blurReplace)

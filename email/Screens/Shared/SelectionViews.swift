@@ -31,18 +31,20 @@ struct SelectionBar: View {
 
         HStack(spacing: 0) {
             if let archive {
-                item(archive.title, systemImage: archive.systemImage) { actions.archive(ids) }
+                item(archive.title, icon: archive.icon) { actions.archive(ids) }
             }
             if let delete {
-                item(delete.title, systemImage: delete.systemImage) { actions.delete(ids) }
+                item(delete.title, icon: delete.icon) { actions.delete(ids) }
             }
-            item(anyUnread ? "Read" : "Unread", systemImage: anyUnread ? "envelope.open" : "envelope.badge") {
+            item(anyUnread ? "Read" : "Unread", icon: .pm(anyUnread ? .read : .unread)) {
                 actions.setUnread(ids, !anyUnread)
             }
-            item("Move", systemImage: "folder") { actions.requestMove(ids) }
+            item("Move", icon: .pm(.move)) { actions.requestMove(ids) }
             Menu {
-                Button(allPinned ? "Unpin" : "Pin", systemImage: allPinned ? "pin.slash" : "pin") {
+                Button {
                     actions.setPinned(ids, !allPinned)
+                } label: {
+                    Label(allPinned ? "Unpin" : "Pin", pm: .pin)
                 }
                 if folder.allowsSnooze {
                     SnoozeMenu { date in
@@ -52,12 +54,12 @@ struct SelectionBar: View {
                     }
                 }
             } label: {
-                itemLabel("More", systemImage: "ellipsis")
+                itemLabel("More", icon: .pm(.more))
             }
             .buttonStyle(PressableStyle())
             .frame(maxWidth: .infinity)
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, DS.Space.s4)
         .frame(maxWidth: .infinity, minHeight: DS.Size.barItem)
         .background(DS.Color.card, in: Capsule())
         .overlay { Capsule().strokeBorder(DS.Color.line, lineWidth: DS.Border.hairline) }
@@ -67,18 +69,17 @@ struct SelectionBar: View {
         .animation(DS.Motion.quick, value: ids.isEmpty)
     }
 
-    private func item(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+    private func item(_ title: String, icon: Glyph, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            itemLabel(title, systemImage: systemImage)
+            itemLabel(title, icon: icon)
         }
         .buttonStyle(PressableStyle())
         .frame(maxWidth: .infinity)
     }
 
-    private func itemLabel(_ title: String, systemImage: String) -> some View {
-        VStack(spacing: 2) {
-            Image(systemName: systemImage)
-                .font(.system(size: DS.Icon.small, weight: .semibold))
+    private func itemLabel(_ title: String, icon: Glyph) -> some View {
+        VStack(spacing: DS.Space.tight) {
+            GlyphView(icon, size: DS.Icon.small, pmSize: DS.Icon.rowIcon)
             Text(title)
                 .textStyle(.micro)
                 .lineLimit(1)
@@ -110,20 +111,25 @@ struct MoveSheet: View {
     @State private var showsNewLabel = false
     @State private var accountID: String?
 
+    /// Gmail moves mail into labels; Outlook and iCloud into folders.
+    private var noun: String {
+        accountID.flatMap { store.account(id: $0)?.kind.folderNoun } ?? "label"
+    }
+
     var body: some View {
         let ids = router.moveRequest
         VStack(alignment: .leading, spacing: DS.Space.stack) {
             SheetHeader(title: ids.count > 1 ? "Move \(ids.count) emails" : "Move to") { EmptyView() }
             content(ids)
         }
-        .padding(EdgeInsets(top: DS.Space.inner, leading: DS.Space.screenH, bottom: DS.Space.screenH, trailing: DS.Space.screenH))
+        .padding(DS.Space.sheet)
         .task(id: ids) { await load(ids) }
-        .alert("New label", isPresented: $showsNewLabel) {
+        .alert("New \(noun)", isPresented: $showsNewLabel) {
             TextField("Name", text: $newLabel)
             Button("Cancel", role: .cancel) { newLabel = "" }
             Button("Create and move") { Task { await createAndMove(ids) } }
         } message: {
-            Text("Makes the label in this account, then moves the mail into it.")
+            Text("Makes the \(noun) in this account, then moves the mail into it.")
         }
     }
 
@@ -142,12 +148,12 @@ struct MoveSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .shimmer()
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Loading labels")
+            .accessibilityLabel("Loading \(noun)s")
         case let .failed(message):
             Text(message)
                 .textStyle(.label)
                 .foregroundStyle(DS.Color.muted)
-                .padding(.horizontal, 6)
+                .padding(.horizontal, DS.Space.s16)
         case let .loaded(labels):
             ScrollView {
                 VStack(spacing: 0) {
@@ -155,13 +161,12 @@ struct MoveSheet: View {
                         SettingsRow(title: LocalizedStringKey(label.name), showsChevron: false) {
                             move(ids, to: label)
                         } leading: {
-                            Image(systemName: label.systemImage)
-                                .font(.system(size: DS.Icon.button, weight: .semibold))
+                            GlyphView(label.icon, size: DS.Icon.button, pmSize: DS.Icon.buttonIcon)
                                 .foregroundStyle(DS.Color.muted)
                                 .frame(width: DS.Size.avatarSettings, height: DS.Size.avatarSettings)
                         }
                     }
-                    SettingsRow(title: "New label", titleColor: DS.Color.link, showsChevron: false) {
+                    SettingsRow(title: LocalizedStringKey("New \(noun)"), titleColor: DS.Color.link, showsChevron: false) {
                         showsNewLabel = true
                     } leading: {
                         Image(systemName: "plus")
@@ -170,11 +175,11 @@ struct MoveSheet: View {
                             .frame(width: DS.Size.avatarSettings, height: DS.Size.avatarSettings)
                     }
                 }
-                .padding(6)
+                .padding(DS.Space.groupInset)
                 .background(DS.Color.card, in: .ds(DS.Radius.r28))
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: 420)
+            .scrollIndicators(.hidden)
         }
     }
 
@@ -250,27 +255,29 @@ struct SnoozeSheet: View {
                     ) {
                         snooze(ids, until: item.date)
                     } leading: {
-                        Image(systemName: item.option.systemImage)
-                            .font(.system(size: DS.Icon.button, weight: .semibold))
+                        GlyphView(item.option.icon, size: DS.Icon.button, pmSize: DS.Icon.buttonIcon)
                             .foregroundStyle(DS.Color.muted)
                             .frame(width: DS.Size.avatarSettings, height: DS.Size.avatarSettings)
                     }
                 }
             }
-            .padding(6)
+            .padding(DS.Space.groupInset)
             .background(DS.Color.card, in: .ds(DS.Radius.r28))
 
-            GroupLabel(title: "Pick a date and time")
-            DatePicker("Snooze until", selection: $picked, in: Date.now..., displayedComponents: [.date, .hourAndMinute])
-                .datePickerStyle(.compact)
-                .labelsHidden()
-                .tint(DS.Color.primary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: DS.Space.rowGap) {
+                GroupLabel(title: "Pick a date and time")
+                    .padding(.leading, DS.Space.s16)
+                DatePicker("Snooze until", selection: $picked, in: Date.now..., displayedComponents: [.date, .hourAndMinute])
+                    .datePickerStyle(.compact)
+                    .labelsHidden()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.top, DS.Space.section - DS.Space.stack)
             PrimaryButton(title: "Snooze", size: .medium) {
                 snooze(ids, until: picked)
             }
         }
-        .padding(EdgeInsets(top: DS.Space.inner, leading: DS.Space.screenH, bottom: DS.Space.screenH, trailing: DS.Space.screenH))
+        .padding(DS.Space.sheet)
     }
 
     private func snooze(_ ids: [String], until date: Date) {

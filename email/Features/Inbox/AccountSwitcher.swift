@@ -156,22 +156,22 @@ struct AccountSwitcher: View {
                 // Counts for every mailbox's folders (favorites, All mail), at most once a minute.
                 Task { await store.loadFolders(for: .all, maxAge: 60) }
             }
-            .alert(edit?.title ?? "", isPresented: editBinding) {
+            .alert(edit.map { $0.title(kind(of: $0.accountID)) } ?? "", isPresented: editBinding) {
                 TextField("Name", text: $editText)
                     .textInputAutocapitalization(.words)
                 Button("Cancel", role: .cancel) {}
                 Button(edit?.confirm ?? "Save") { Task { await commitEdit() } }
             } message: {
-                Text(edit?.message ?? "")
+                Text(edit.map { $0.message(kind(of: $0.accountID)) } ?? "")
             }
             .confirmationDialog(
                 "Delete “\(deleting?.folder.name ?? "")”?",
                 isPresented: deleteBinding,
                 titleVisibility: .visible
             ) {
-                Button("Delete label", role: .destructive) { Task { await commitDelete() } }
+                Button("Delete \(noun(deleting?.accountID))", role: .destructive) { Task { await commitDelete() } }
             } message: {
-                Text("Its mail stays in your other folders. Labels inside it stay too.")
+                Text(deleteMessage(kind(of: deleting?.accountID)))
             }
     }
 
@@ -454,11 +454,6 @@ struct AccountSwitcher: View {
             if needsReauth {
                 Tag(title: "Sign in again", variant: .outline)
             } else {
-                if isCurrent {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: DS.Icon.label, weight: .bold))
-                        .foregroundStyle(DS.Color.softInk)
-                }
                 CountBadge(count, style: .large, isSelected: isCurrent)
             }
         }
@@ -507,7 +502,7 @@ struct AccountSwitcher: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
-        .padding(.trailing, 4)
+        .padding(.trailing, DS.Space.s4)
         .accessibilityLabel("\(name) folders")
         .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
         .accessibilityHint(isExpanded ? "Double-tap to hide them." : "Double-tap to show them under \(name).")
@@ -540,8 +535,10 @@ struct AccountSwitcher: View {
         }
         .buttonStyle(PressableStyle { store.prefetchFeed(favorite.selection) })
         .contextMenu {
-            Button("Remove from favorites", systemImage: "star.slash") {
+            Button {
                 withAnimation(frameAnimation) { store.toggleFavorite(favorite.folder, in: favorite.scope) }
+            } label: {
+                Label("Remove from favorites", pm: .pin)
             }
         }
         .animation(rowAnimation(index, total: total)) {
@@ -553,11 +550,13 @@ struct AccountSwitcher: View {
         .accessibilityFocused($focusedRow, equals: nameID)
     }
 
-    /// The current row's `soft` fill. It fades with the row's parts (C11 `accountFades`), so it's gone
+    /// The current row's `soft` fill with a hairline `primary` border (the highlight is the selection
+    /// mark; rows carry no checkmark). It fades with the row's parts (C11 `accountFades`), so it's gone
     /// before the travelling name leaves the row.
     private func currentFill(_ isCurrent: Bool, index: Int, total: Int) -> some View {
         RoundedRectangle(cornerRadius: DS.Radius.r22, style: .continuous)
             .fill(isCurrent ? DS.Color.soft : .clear)
+            .strokeBorder(isCurrent ? DS.Color.primary : .clear, lineWidth: DS.Border.hairline)
             .animation(partsFade(index, total: total)) { $0.opacity(isOpen ? 1 : 0) }
     }
 
@@ -567,8 +566,7 @@ struct AccountSwitcher: View {
             router.path = [.settings]
         } label: {
             HStack(spacing: DS.Space.inner) {
-                Image(systemName: "gearshape")
-                    .font(.system(size: DS.Icon.label, weight: .semibold))
+                PMIconView(.accounts, size: DS.Icon.label)
                 Text("Manage accounts")
                     .textStyle(DS.TextStyle.body.weight(.extraBold))
             }
@@ -606,6 +604,8 @@ struct AccountSwitcher: View {
                 newLabelRow(accountID: accountID, index: index, total: total)
             }
         }
+        // Clear of the mailbox row above, so two highlighted rows (All mail + Inbox) don't touch.
+        .padding(.top, DS.Switcher.highlightGap)
         .padding(.bottom, DS.Space.rowGap)
         // Folds with its mailbox when the panel closes, unless the name landing in the title is in here.
         .animation(rowAnimation(index, total: total)) {
@@ -670,19 +670,14 @@ struct AccountSwitcher: View {
         isCurrent: Bool, count: Int?, leading: CGFloat, showsParts: Bool
     ) -> some View {
         HStack(spacing: DS.Space.inner) {
-            Image(systemName: folder.ref.systemImage)
-                .font(.system(size: DS.Icon.small, weight: .semibold))
+            // The current folder's icon is duotone (B3: the switcher's selected item).
+            GlyphView(folder.ref.icon, size: DS.Icon.small, pmSize: DS.Icon.rowIcon, style: isCurrent ? .duotone : .line)
                 .foregroundStyle(isCurrent ? DS.Color.softInk : DS.Color.muted)
                 .frame(width: DS.Size.avatarSettings)
                 .opacity(showsParts ? 1 : 0)
             rowName(name, nameID: nameID, scale: DS.Switcher.folderNameScale, index: index, visible: !showsParts)
             Spacer(minLength: DS.Space.rowGap)
             HStack(spacing: DS.Space.inner) {
-                if isCurrent {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: DS.Icon.label, weight: .bold))
-                        .foregroundStyle(DS.Color.softInk)
-                }
                 if let count {
                     CountBadge(count, isSelected: isCurrent)
                 }
@@ -713,7 +708,7 @@ struct AccountSwitcher: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
-        .padding(.trailing, 4)
+        .padding(.trailing, DS.Space.s4)
         .accessibilityLabel("Labels in \(name)")
         .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
     }
@@ -722,15 +717,17 @@ struct AccountSwitcher: View {
     private func folderMenu(_ folder: FolderInfo, scope: MailboxScope) -> some View {
         if folder.ref != .inbox {
             let isFavorite = store.isFavorite(folder.ref, in: scope)
-            Button(isFavorite ? "Remove from favorites" : "Add to favorites", systemImage: isFavorite ? "star.slash" : "star") {
+            Button {
                 store.toggleFavorite(folder.ref, in: scope)
                 toasts.show(isFavorite ? "Removed from favorites" : "Added to favorites")
+            } label: {
+                Label(isFavorite ? "Remove from favorites" : "Add to favorites", pm: .pin)
             }
         }
         if let accountID = scope.accountID, folder.ref.labelID != nil {
-            Button("New label inside", systemImage: "plus") { startEdit(.create(accountID: accountID, parent: folder)) }
-            Button("Rename", systemImage: "pencil") { startEdit(.rename(accountID: accountID, folder: folder)) }
-            Button("Delete label", systemImage: "trash", role: .destructive) { deleting = (folder, accountID) }
+            Button("New \(noun(accountID)) inside", systemImage: "plus") { startEdit(.create(accountID: accountID, parent: folder)) }
+            Button { startEdit(.rename(accountID: accountID, folder: folder)) } label: { Label("Rename", pm: .compose) }
+            Button(role: .destructive) { deleting = (folder, accountID) } label: { Label("Delete \(noun(accountID))", pm: .delete) }
         }
     }
 
@@ -753,7 +750,7 @@ struct AccountSwitcher: View {
             } else if store.folders[accountID] == nil {
                 // Label rows' shapes while they load (C12: skeletons, not spinners).
                 VStack(alignment: .leading, spacing: 0) {
-                    GroupLabel(title: "Labels")
+                    GroupLabel(title: LocalizedStringKey(noun(accountID).capitalized + "s"))
                         .frame(minHeight: DS.Size.minHit, alignment: .bottomLeading)
                     ForEach(0..<3, id: \.self) { row in
                         HStack(spacing: DS.Space.inner) {
@@ -770,9 +767,9 @@ struct AccountSwitcher: View {
                 }
                 .shimmer()
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Loading labels")
+                .accessibilityLabel("Loading \(noun(accountID))s")
             } else if hasLabels {
-                GroupLabel(title: "Labels")
+                GroupLabel(title: LocalizedStringKey(noun(accountID).capitalized + "s"))
                     .frame(minHeight: DS.Size.minHit, alignment: .bottomLeading)
                     .accessibilityAddTraits(.isHeader)
             }
@@ -791,7 +788,7 @@ struct AccountSwitcher: View {
                 Image(systemName: "plus")
                     .font(.system(size: DS.Icon.label, weight: .semibold))
                     .frame(width: DS.Size.avatarSettings)
-                Text("New label")
+                Text("New \(noun(accountID))")
                     .textStyle(DS.TextStyle.body.weight(.extraBold))
             }
             .foregroundStyle(DS.Color.link)
@@ -962,10 +959,16 @@ struct AccountSwitcher: View {
         case create(accountID: String, parent: FolderInfo?)
         case rename(accountID: String, folder: FolderInfo)
 
-        var title: String {
+        var accountID: String {
             switch self {
-            case let .create(_, parent): parent.map { "New label in \($0.name)" } ?? "New label"
-            case .rename: "Rename label"
+            case let .create(accountID, _), let .rename(accountID, _): accountID
+            }
+        }
+
+        func title(_ kind: AccountKind) -> String {
+            switch self {
+            case let .create(_, parent): parent.map { "New \(kind.folderNoun) in \($0.name)" } ?? "New \(kind.folderNoun)"
+            case .rename: "Rename \(kind.folderNoun)"
             }
         }
 
@@ -976,11 +979,28 @@ struct AccountSwitcher: View {
             }
         }
 
-        var message: String {
+        func message(_ kind: AccountKind) -> String {
             switch self {
-            case .create: "Labels are folders in Gmail. Mail can have more than one."
-            case let .rename(_, folder): "Labels inside “\(folder.name)” move with it."
+            case .create: kind == .gmail ? "Labels are folders in Gmail. Mail can have more than one." : ""
+            case let .rename(_, folder): "\(kind.folderNoun.capitalized)s inside “\(folder.name)” move with it."
             }
+        }
+    }
+
+    /// The account's kind, for its wording (Gmail labels, Outlook and iCloud folders).
+    private func kind(of accountID: String?) -> AccountKind {
+        accountID.flatMap { store.account(id: $0)?.kind } ?? .gmail
+    }
+
+    private func noun(_ accountID: String?) -> String {
+        kind(of: accountID).folderNoun
+    }
+
+    private func deleteMessage(_ kind: AccountKind) -> String {
+        switch kind {
+        case .outlook: "Outlook moves it, the folders inside it and their mail to Deleted Items."
+        case .icloud: "iCloud only deletes an empty folder. Move its mail out first."
+        default: "Its mail stays in your other folders. Labels inside it stay too."
         }
     }
 
@@ -1198,7 +1218,7 @@ private struct SwitcherPreview: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: DS.Space.stack) {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: DS.Space.tight) {
                     Text("\(store.visibleUnreadCount) unread · Mon, Dec 7")
                         .textStyle(.label)
                         .foregroundStyle(DS.Color.muted)

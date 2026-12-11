@@ -16,7 +16,8 @@ from typing import Any, Protocol
 
 import httpx
 
-from .oauth import ReauthRequired
+from ..common import FolderExists, ProviderError
+from .oauth import ReauthRequired  # noqa: F401 - re-exported
 
 API = "https://gmail.googleapis.com/gmail/v1/users/me"
 # Everything a list row needs, without body data (keeps the first sync light).
@@ -65,11 +66,11 @@ _pacers: dict[str, _Pacer] = {}
 REQUESTS_PER_SECOND = 35
 
 
-class GmailError(Exception):
-    pass
+class GmailError(ProviderError):
+    service = "Gmail"
 
 
-class LabelExists(GmailError):
+class LabelExists(GmailError, FolderExists):
     """A label with that name (path) already exists."""
 
 

@@ -19,11 +19,11 @@ struct SignInView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: DS.Space.stack) {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: DS.Space.tight) {
                     Text("Gmail, iCloud and Outlook in one place")
                         .textStyle(DS.TextStyle.label.weight(.semibold))
                         .foregroundStyle(DS.Color.muted)
-                    Text("Mail").textStyle(.displayXL)
+                    Text("Paper Mail").textStyle(.displayXL)
                 }
                 .padding(.bottom, DS.Space.inner)
 
@@ -41,7 +41,7 @@ struct SignInView: View {
                     Text(error)
                         .textStyle(.label)
                         .foregroundStyle(DS.Color.muted)
-                        .padding(.horizontal, 6)
+                        .padding(.horizontal, DS.Space.s16)
                         .accessibilityAddTraits(.updatesFrequently)
                 }
 
@@ -64,7 +64,7 @@ struct SignInView: View {
     private var developerSignIn: some View {
         VStack(alignment: .leading, spacing: DS.Space.rowGap) {
             GroupLabel(title: "Developer")
-                .padding(.leading, 6)
+                .padding(.leading, DS.Space.s16)
                 .padding(.top, DS.Space.inner)
             field("Server", text: $server, field: .server)
                 .keyboardType(.URL)
@@ -77,7 +77,7 @@ struct SignInView: View {
             Text("Uses DEV_LOGIN_CODE from backend/.env. Works only while the backend runs with APP_ENV=dev.")
                 .textStyle(.caption)
                 .foregroundStyle(DS.Color.muted)
-                .padding(.horizontal, 6)
+                .padding(.horizontal, DS.Space.s16)
         }
     }
 
@@ -88,7 +88,7 @@ struct SignInView: View {
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .focused($focused, equals: field)
-            .padding(.horizontal, 18)
+            .padding(.horizontal, DS.Space.s16)
             .frame(height: DS.Size.fieldSearch)
             .background(DS.Color.card, in: Capsule())
     }

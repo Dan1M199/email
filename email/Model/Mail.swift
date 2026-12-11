@@ -182,7 +182,8 @@ struct Mail: Identifiable, Hashable {
             initials: showsRecipient ? toInitials : initials,
             // Snoozed rows show when they come back ("Tue 8 AM").
             time: snoozedUntil.map { $0.formatted(.dateTime.weekday(.abbreviated).hour()) } ?? timeLabel,
-            subject: subject, snippet: snippet, category: displayTag, accountName: accountName, isUnread: isUnread
+            subject: subject, snippet: snippet, category: displayTag, accountName: accountName, isUnread: isUnread,
+            accountKind: account
         )
     }
 
@@ -352,5 +353,49 @@ struct MockBundle: Decodable {
             assertionFailure("MockData.json failed to decode: \(error)")
             return .empty
         }
+    }
+}
+
+// MARK: - Date groups
+
+/// A run of mail that arrived in the same stretch of time: Today, Yesterday, Last few days, Last week,
+/// Earlier in December, November, November 2025. Lists sorted by date break into these (C4).
+struct MailDateGroup: Identifiable {
+    let title: String
+    var mails: [Mail]
+    var id: String { title }
+
+    static func title(for date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+        let today = calendar.startOfDay(for: now)
+        let day = calendar.startOfDay(for: date)
+        let days = calendar.dateComponents([.day], from: day, to: today).day ?? 0
+        switch days {
+        case ..<1: return "Today"
+        case 1: return "Yesterday"
+        case 2...6: return "Last few days"
+        case 7...13: return "Last week"
+        default:
+            if calendar.isDate(date, equalTo: now, toGranularity: .month) {
+                return "Earlier in \(now.formatted(.dateTime.month(.wide)))"
+            }
+            if calendar.isDate(date, equalTo: now, toGranularity: .year) {
+                return date.formatted(.dateTime.month(.wide))
+            }
+            return date.formatted(.dateTime.month(.wide).year())
+        }
+    }
+
+    /// Consecutive runs, so the list's own order (newest or oldest first) is kept.
+    static func group(_ mails: [Mail], now: Date = .now) -> [MailDateGroup] {
+        var groups: [MailDateGroup] = []
+        for mail in mails {
+            let title = title(for: mail.receivedAt, now: now)
+            if groups.last?.title == title {
+                groups[groups.count - 1].mails.append(mail)
+            } else {
+                groups.append(MailDateGroup(title: title, mails: [mail]))
+            }
+        }
+        return groups
     }
 }

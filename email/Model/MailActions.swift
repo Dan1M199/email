@@ -16,12 +16,12 @@ enum SnoozeOption: String, CaseIterable, Identifiable {
         }
     }
 
-    var systemImage: String {
+    var icon: Glyph {
         switch self {
-        case .laterToday: "clock"
-        case .tomorrow: "sunrise"
-        case .weekend: "sofa"
-        case .nextWeek: "calendar"
+        case .laterToday: .pm(.later)
+        case .tomorrow: .sf("sunrise")
+        case .weekend: .sf("sofa")
+        case .nextWeek: .pm(.today)
         }
     }
 
@@ -71,7 +71,7 @@ enum SnoozeOption: String, CaseIterable, Identifiable {
 /// the long-press item, the Message view's bar and the toast, so they always agree.
 struct FolderAction {
     let title: String
-    let systemImage: String
+    let icon: Glyph
     let removal: Removal
     /// The row leaves the list on screen.
     let leavesList: Bool
@@ -84,20 +84,20 @@ extension FolderRef {
     func archiveAction(for mail: Mail) -> FolderAction? {
         switch self {
         case .inbox:
-            return FolderAction(title: "Archive", systemImage: "archivebox", removal: .archive, leavesList: true, verb: "Archived")
+            return FolderAction(title: "Archive", icon: .pm(.archive), removal: .archive, leavesList: true, verb: "Archived")
         case .role(.trash):
             return FolderAction(
-                title: "Restore", systemImage: "arrow.uturn.backward",
+                title: "Restore", icon: .sf("arrow.uturn.backward"),
                 removal: .move(.inbox, from: MailLabel.trash.id), leavesList: true, verb: "Restored to Inbox"
             )
         case .role(.junk):
             return FolderAction(
-                title: "Not junk", systemImage: "tray.and.arrow.down",
+                title: "Not junk", icon: .sf("tray.and.arrow.down"),
                 removal: .move(.inbox, from: MailLabel.junk.id), leavesList: true, verb: "Moved to Inbox"
             )
         case let .label(id, name):
             return FolderAction(
-                title: "Remove label", systemImage: "tag.slash",
+                title: "Remove label", icon: .sf("tag.slash"),
                 removal: .move(.archive, from: id), leavesList: true, verb: "Removed from \(name)"
             )
         case .role(.snoozed):
@@ -106,7 +106,7 @@ extension FolderRef {
             // Starred, Sent, Drafts, Archive: Archive only means something for mail still in the inbox,
             // and the row stays (it's still starred, still sent).
             return mail.isInInbox
-                ? FolderAction(title: "Archive", systemImage: "archivebox", removal: .archive, leavesList: false, verb: "Archived")
+                ? FolderAction(title: "Archive", icon: .pm(.archive), removal: .archive, leavesList: false, verb: "Archived")
                 : nil
         }
     }
@@ -115,7 +115,7 @@ extension FolderRef {
     /// the provider empties it. TODO(spec): "Delete forever" needs Gmail's full-access scope.
     func deleteAction(for mail: Mail) -> FolderAction? {
         guard self != .role(.trash) else { return nil }
-        return FolderAction(title: "Delete", systemImage: "trash", removal: .trash, leavesList: true, verb: "Deleted")
+        return FolderAction(title: "Delete", icon: .pm(.delete), removal: .trash, leavesList: true, verb: "Deleted")
     }
 
     /// Snooze only for mail that can come back to the inbox later.
@@ -231,7 +231,11 @@ struct MailActions {
     /// TODO(spec): M8 sends the real List-Unsubscribe request once the undo window closes.
     func unsubscribe(_ mail: Mail) {
         let ids = store.ids(fromSender: mail.fromEmail)
-        remove(ids.isEmpty ? [mail.id] : ids, as: .archive, verb: "Unsubscribed from \(mail.fromName)", isBulk: false)
+        let sender = mail.fromEmail
+        Quieted.record(sender, emails: ids.count)
+        remove(ids.isEmpty ? [mail.id] : ids, as: .archive, verb: "Unsubscribed from \(mail.fromName)", isBulk: false) {
+            Quieted.forget(sender)
+        }
         undo.signalSuccess()
     }
 
@@ -345,7 +349,7 @@ struct MailActions {
 
     // MARK: Helpers
 
-    private func remove(_ ids: [String], as kind: Removal, verb: String, countFirst: Bool = false, isBulk: Bool? = nil, leavesFeed: Bool = true) {
+    private func remove(_ ids: [String], as kind: Removal, verb: String, countFirst: Bool = false, isBulk: Bool? = nil, leavesFeed: Bool = true, onUndo: (() -> Void)? = nil) {
         var removed: [MailStore.Removed] = []
         withAnimation(animation) { removed = store.remove(ids, as: kind, leavesFeed: leavesFeed) }
         guard !removed.isEmpty else { return }
@@ -356,6 +360,7 @@ struct MailActions {
             : verb
         show(message, bulk: bulk) {
             withAnimation(animation) { store.restore(removed) }
+            onUndo?()
         }
     }
 

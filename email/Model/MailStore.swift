@@ -180,7 +180,7 @@ final class MailStore {
 
     /// "Gmail", "Work", "dan.work" (row tags, toasts).
     func accountName(id: String) -> String {
-        account(id: id)?.name ?? "Mail"
+        account(id: id)?.name ?? "Paper Mail"
     }
 
     /// "All mail" or the account's name.
@@ -218,12 +218,20 @@ final class MailStore {
 
     /// The open folder's list: the switcher's selection with the filter tray applied.
     var visibleMails: [Mail] {
-        let source: [Mail] = switch mailbox.folder {
+        filter.apply(to: visibleSource, scope: mailbox.scope)
+    }
+
+    /// `visibleMails.count` without sorting: the filter tray's live count, recomputed on every chip tap.
+    var visibleCount: Int {
+        filter.count(in: visibleSource, scope: mailbox.scope)
+    }
+
+    private var visibleSource: [Mail] {
+        switch mailbox.folder {
         case .inbox: inboxMails
         case .role(.snoozed): snoozedMails
         default: feedKey == mailbox.key ? feedMails : []
         }
-        return filter.apply(to: source, scope: mailbox.scope)
     }
 
     func mail(id: String) -> Mail? {

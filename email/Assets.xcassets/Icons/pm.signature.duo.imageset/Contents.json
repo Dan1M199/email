@@ -1,0 +1,26 @@
+{
+  "images": [
+    {
+      "filename": "pm.signature.duo.svg",
+      "idiom": "universal"
+    },
+    {
+      "filename": "pm.signature.duo-dark.svg",
+      "idiom": "universal",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  },
+  "properties": {
+    "preserves-vector-representation": true,
+    "template-rendering-intent": "original"
+  }
+}

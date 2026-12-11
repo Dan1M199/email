@@ -21,10 +21,15 @@ struct RootView: View {
 
         NavigationStack(path: $router.path) {
             TabsContainer()
+                // A tap elsewhere on the screen shrinks the bar (it doesn't take the tap).
+                .simultaneousGesture(TapGesture().onEnded {
+                    guard router.isAtRoot, !router.barMinimized else { return }
+                    withAnimation(DS.Motion.standard) { router.barMinimized = true }
+                })
                 .toolbarVisibility(.hidden, for: .navigationBar)
                 .navigationDestination(for: Route.self) { route in
                     destination(for: route)
-                        .toolbarVisibility(.hidden, for: .navigationBar)
+                        .modifier(PushedChrome(route: route))
                 }
         }
         .foregroundStyle(DS.Color.ink)
@@ -34,24 +39,30 @@ struct RootView: View {
                 .animation(DS.Motion.quick, value: keyboardVisible)
                 .animation(DS.Motion.standard, value: router.isSelecting)
         }
-        // Stage the focus behind the avatar menu (C11).
-        .scaleEffect(router.showAvatarMenu && !reduceMotion ? DS.Focus.scale : 1)
-        .blur(radius: router.showAvatarMenu && !reduceMotion ? DS.Focus.blur : 0)
-        .animation(reduceMotion ? DS.Motion.reduced : DS.Motion.dim, value: router.showAvatarMenu)
+        // Stage the focus behind the native sheets (C11); the system dims and blocks taps.
+        .stagedFocus(!router.moveRequest.isEmpty || !router.snoozeRequest.isEmpty)
         .background { DS.Color.bg.ignoresSafeArea() }
-        .overlay(alignment: .topTrailing) {
-            avatarMenu
-                .animation(reduceMotion ? DS.Motion.reduced : DS.Motion.byUse("avatarMenu", full: DS.Motion.quick), value: router.showAvatarMenu)
-                .onChange(of: router.showAvatarMenu) { _, shown in
-                    if !shown { DS.Motion.recordUse("avatarMenu") }
-                }
-        }
         .overlay(alignment: .bottom) {
             ToastHost(bottomPadding: toastPadding)
         }
-        .floatingSheet(isPresented: $router.showFilter, usageKey: "filterTray") { FilterTraySheet() }
-        .floatingSheet(isPresented: requestBinding(\.moveRequest), usageKey: "move") { MoveSheet() }
-        .floatingSheet(isPresented: requestBinding(\.snoozeRequest), usageKey: "snooze") { SnoozeSheet() }
+        // The filter tray stays custom: it grows out of the filter button (C2.1, the bar's signature).
+        .floatingSheet(
+            isPresented: $router.showFilter,
+            usageKey: "filterTray",
+            origin: router.filterButtonFrame,
+            onCover: { covered in
+                router.filterCovered = covered
+                if !covered { router.filterLanded += 1 }
+            }
+        ) {
+            FilterTraySheet()
+        }
+        .sheet(isPresented: requestBinding(\.moveRequest)) {
+            MoveSheet().dsSheetPresentation()
+        }
+        .sheet(isPresented: requestBinding(\.snoozeRequest)) {
+            SnoozeSheet().dsSheetPresentation()
+        }
         .sheet(isPresented: $router.showCompose) {
             ComposeView()
                 .presentationDetents([.large])
@@ -63,7 +74,10 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             // Undo after the app goes to the background: the window ends, the action stays done (C13).
-            if phase == .background { toasts.dismiss() }
+            if phase == .background {
+                toasts.dismiss()
+                UserDefaults.standard.set(Date.now.timeIntervalSince1970, forKey: Prefs.lastLooked)
+            }
             if phase == .active { appearance.apply() }
         }
         .onChange(of: appearance, initial: true) { _, value in value.apply() }
@@ -72,12 +86,11 @@ struct RootView: View {
             toasts.showError(notice.message)
         }
         .onChange(of: router.path) {
-            router.showAvatarMenu = false
             router.closeSwitcher(reduceMotion: true)
             router.openSwipeID = nil
         }
         .onChange(of: router.tab) {
-            router.showAvatarMenu = false
+            router.barMinimized = false
             if router.tab != .inbox { router.closeSwitcher(reduceMotion: true) }
             router.openSwipeID = nil
             if router.isSelecting { router.endSelection() }
@@ -120,11 +133,6 @@ struct RootView: View {
 
     private var chromeContent: some View {
         ZStack(alignment: .bottom) {
-            // Ask draws its own taller fade behind its input field.
-            if router.tab != .ask {
-                BottomFade(height: 130)
-                    .ignoresSafeArea()
-            }
             if router.isSelecting {
                 // C4.4: the selection bar replaces the tab bar.
                 SelectionBar()
@@ -135,6 +143,16 @@ struct RootView: View {
                     activeFilterCount: store.filter.activeCount,
                     onFilter: { router.showFilter = true },
                     onCompose: { router.showCompose = true },
+                    isMinimized: router.barMinimized,
+                    filterConfirmed: router.filterConfirmed,
+                    filterLanded: router.filterLanded,
+                    isFilterCovered: router.showFilter || router.filterCovered,
+                    onExpand: { withAnimation(DS.Motion.standard) { router.barMinimized = false } },
+                    onFilterFrame: { frame in
+                        // Only the resting frame: while the tray is up or folding back, the bar is
+                        // scaled behind it.
+                        if !router.showFilter && !router.filterCovered { router.filterButtonFrame = frame }
+                    },
                     onLongPressInbox: {
                         // C2.2 thumb shortcut: the Inbox scrolls to the top, then the dropdown opens.
                         router.tab = .inbox
@@ -161,33 +179,6 @@ struct RootView: View {
             .accessibilityHidden(true)
     }
 
-    // MARK: - Avatar menu (C2)
-
-    @ViewBuilder
-    private var avatarMenu: some View {
-        if router.showAvatarMenu {
-            ZStack(alignment: .topTrailing) {
-                DS.Color.scrim
-                    .ignoresSafeArea()
-                    .onTapGesture { router.showAvatarMenu = false }
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityLabel("Close menu")
-                MenuCard(items: [
-                    .init(title: "Cleanup", systemImage: "archivebox", badge: store.cleanup.remaining > 0 ? store.cleanup.remaining.formatted() : nil) {
-                        router.push(.cleanup)
-                    },
-                    .init(title: "Settings", systemImage: "gearshape") {
-                        router.push(.settings)
-                    },
-                ])
-                .padding(.top, DS.Space.topInset + 76)
-                .padding(.trailing, DS.Space.screenH)
-                .transition(.scale(scale: 0.9, anchor: .topTrailing).combined(with: .opacity))
-            }
-            .transition(.opacity)
-        }
-    }
-
     private var tabBinding: Binding<AppTab> {
         Binding(
             get: { router.tab },
@@ -212,9 +203,9 @@ struct RootView: View {
 
     /// Toasts sit 12 above the bottom bar, the reply bar, or the safe area.
     private var toastPadding: CGFloat {
-        if router.isAtRoot { return DS.Size.barItem + 12 }
+        if router.isAtRoot { return DS.Size.barItem + DS.Space.s12 }
         if case .message = router.path.last { return DS.Message.barHeight + DS.Space.inner }
-        return 12
+        return DS.Space.s12
     }
 
     // MARK: - Destinations
@@ -240,8 +231,27 @@ struct RootView: View {
             AccountDetailView(accountID: accountID)
         case .addAccount:
             AddAccountView()
+        case let .icloudSignIn(email):
+            ICloudSignInView(email: email)
         case .components:
             ComponentsGalleryView()
+        }
+    }
+}
+
+/// Pushed screens use the system navigation bar for Back, so the back button and the edge swipe are
+/// the ones every iPhone user knows. The bar carries no title or background: each screen draws its own
+/// `displayXL` title below it. Message keeps its own chrome (the header pill holds Back, C5).
+private struct PushedChrome: ViewModifier {
+    let route: Route
+
+    func body(content: Content) -> some View {
+        if case .message = route {
+            content.toolbarVisibility(.hidden, for: .navigationBar)
+        } else {
+            content
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         }
     }
 }
@@ -254,8 +264,6 @@ private struct TabsContainer: View {
         ZStack {
             tab(.inbox) { InboxView() }
             tab(.ask) { AskView() }
-            tab(.later) { LaterView() }
-            tab(.today) { TodayView() }
         }
         .animation(DS.Motion.quick, value: router.tab)
     }

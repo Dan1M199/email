@@ -32,13 +32,13 @@ struct MailLabel: Codable, Hashable, Identifiable {
     static let junk = MailLabel(id: "SPAM", name: "Junk")
     static let trash = MailLabel(id: "TRASH", name: "Trash")
 
-    var systemImage: String {
+    var icon: Glyph {
         switch id {
-        case Self.inbox.id: "tray"
-        case Self.archive.id: "archivebox"
-        case Self.junk.id: "xmark.bin"
-        case Self.trash.id: "trash"
-        default: "tag"
+        case Self.inbox.id: .pm(.inbox)
+        case Self.archive.id: .pm(.archive)
+        case Self.junk.id: .pm(.junk)
+        case Self.trash.id: .pm(.delete)
+        default: .sf("tag")
         }
     }
 }

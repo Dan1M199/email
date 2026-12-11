@@ -2,10 +2,14 @@ import SwiftUI
 
 // MARK: - WidgetCard
 
-/// In-app widget container (C3.1): square 169×169 or wide (full width × 169), r30, padding 18.
+/// A widget's fill. Outside `WidgetCard` so it doesn't tie a widget's content type to its color.
+/// `oat` is Paper stack's own fill (B1 accent): warm paper for a widget about paper.
+enum WidgetFill { case primary, card, oat }
+
+/// In-app widget container (C3.1): square 169×169 or wide (full width × 169), r30, padding 16.
 /// In a pair, the first square uses `.primary` and the second `.card` so they never look like twins.
 struct WidgetCard<Content: View>: View {
-    enum Fill { case primary, card }
+    typealias Fill = WidgetFill
     enum Shape { case square, wide }
 
     static var height: CGFloat { 169 }
@@ -19,12 +23,30 @@ struct WidgetCard<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             content()
         }
-        .padding(18)
+        .padding(DS.Space.cardPadAnswer)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .frame(height: height, alignment: .topLeading)
-        .foregroundStyle(fill == .primary ? DS.Color.onPrimary : DS.Color.ink)
-        .background(fill == .primary ? DS.Color.primary : DS.Color.card, in: .ds(DS.Radius.r30))
+        .foregroundStyle(textColor)
+        .background(fillColor, in: .ds(DS.Radius.r30))
         .accessibilityElement(children: .combine)
+    }
+}
+
+private extension WidgetCard {
+    var fillColor: Color {
+        switch fill {
+        case .primary: DS.Color.primary
+        case .card: DS.Color.card
+        case .oat: DS.Color.oatChai
+        }
+    }
+
+    var textColor: Color {
+        switch fill {
+        case .primary: DS.Color.onPrimary
+        case .card: DS.Color.ink
+        case .oat: DS.Color.onOatChai
+        }
     }
 }
 
@@ -34,10 +56,9 @@ struct WidgetLabel: View {
     var isAI = false
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: DS.Space.tight) {
             if isAI {
-                Image(systemName: "sparkles")
-                    .font(.system(size: DS.Icon.label, weight: .semibold))
+                PMIconView(.sparkle, size: DS.Icon.label)
             }
             Text(title)
                 .textStyle(DS.TextStyle.label.weight(.bold))
@@ -48,13 +69,13 @@ struct WidgetLabel: View {
 
 // MARK: - PageDots
 
-/// 6 pt dots, gap 6; active = `ink`, inactive = `line`.
+/// 6 pt dots, gap 8; active = `ink`, inactive = `line`.
 struct PageDots: View {
     let count: Int
     let current: Int
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: DS.Space.s8) {
             ForEach(0..<count, id: \.self) { index in
                 Circle()
                     .fill(index == current ? DS.Color.ink : DS.Color.line)

@@ -146,7 +146,7 @@ struct MailListRow: View {
         case .archive, .delete:
             guard let resolved = action == .archive ? folder.archiveAction(for: mail) : folder.deleteAction(for: mail) else { return nil }
             title = resolved.title
-            icon = resolved.systemImage
+            icon = resolved.icon
             removesRow = resolved.leavesList
         case .unsubscribe:
             if !mail.hasListUnsubscribe || folder != .inbox { return nil }
@@ -156,7 +156,7 @@ struct MailListRow: View {
             break
         }
         return SwipePill(
-            id: action.rawValue, title: title, systemImage: icon,
+            id: action.rawValue, title: title, icon: icon,
             fill: action.fill, foreground: action.textColor, removesRow: removesRow
         ) { [actions, mail] in
             actions.perform(action, on: mail)
@@ -178,16 +178,18 @@ struct SnoozeMenu: View {
     let pick: () -> Void
 
     var body: some View {
-        Menu(SwipeAction.snooze.label, systemImage: SwipeAction.snooze.icon) {
+        Menu {
             ForEach(SnoozeOption.available(), id: \.option) { item in
                 Button {
                     snooze(item.date)
                 } label: {
-                    Label(item.option.title, systemImage: item.option.systemImage)
+                    Label(item.option.title, glyph: item.option.icon)
                     Text(SnoozeOption.label(for: item.date))
                 }
             }
             Button("Pick…", systemImage: "calendar.badge.clock", action: pick)
+        } label: {
+            Label(SwipeAction.snooze.label, glyph: SwipeAction.snooze.icon)
         }
     }
 }
@@ -254,8 +256,7 @@ struct MailPreviewCard: View {
                 .lineLimit(2)
             if let summary = mail.summary {
                 HStack(alignment: .top, spacing: DS.Space.rowGap) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: DS.Icon.label, weight: .semibold))
+                    PMIconView(.sparkle, size: DS.Icon.label)
                     Text(summary)
                         .textStyle(DS.TextStyle.caption.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)
@@ -279,33 +280,37 @@ struct MailPreviewCard: View {
 
 // MARK: - Skeleton row
 
-/// A loading message row (C12 "loading (skeleton rows)"): the row's shape with soft bars, pulsing gently.
+/// A loading message row (C12 "loading (skeleton rows)"): MessageRow's exact layout, with the same text
+/// styles redacted to placeholder bars, so rows land in place with no jump at any text size.
 struct SkeletonMailRow: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
         HStack(alignment: .top, spacing: DS.Space.inner) {
             Circle()
                 .fill(DS.Color.sunken)
                 .frame(width: DS.Size.avatarRow, height: DS.Size.avatarRow)
-            VStack(alignment: .leading, spacing: DS.Space.rowGap) {
-                bar(width: 120, height: 14)
-                bar(width: nil, height: 12)
-                bar(width: 180, height: 12)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: DS.Space.rowGap) {
+                    Text("Sender name").textStyle(.bodyStrong)
+                    Spacer(minLength: 0)
+                    Text("9:41 AM").textStyle(DS.TextStyle.caption.weight(.semibold))
+                }
+                Text("A subject line for the email").textStyle(.label)
+                Text("The first line of what the email says, cut short").textStyle(.caption)
+                HStack(spacing: DS.Space.tagGap) {
+                    Tag(title: "Category", variant: .card)
+                    Tag(title: "Account", variant: .outline)
+                }
+                .padding(.top, DS.Space.s8)
             }
-            .padding(.top, 4)
+            .lineLimit(1)
+            .foregroundStyle(DS.Color.muted)
+            .redacted(reason: .placeholder)
         }
         .padding(.vertical, DS.Space.rowPadV)
         .padding(.horizontal, DS.Space.rowPadH)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(DS.Color.card, in: .ds(DS.Radius.r24))
         .shimmer()
-    }
-
-    private func bar(width: CGFloat?, height: CGFloat) -> some View {
-        Capsule()
-            .fill(DS.Color.sunken)
-            .frame(width: width, height: height)
-            .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
+        .accessibilityHidden(true)
     }
 }

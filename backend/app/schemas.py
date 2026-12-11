@@ -110,6 +110,13 @@ class ConnectIn(BaseModel):
     login_hint: str | None = None
 
 
+class ConnectICloudIn(BaseModel):
+    """The iCloud Mail address and an app-specific password (appleid.apple.com), sent once."""
+
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=1, max_length=64)
+
+
 class ConnectOut(BaseModel):
     auth_url: str
     callback_scheme: str
@@ -127,7 +134,8 @@ class AccountPatch(BaseModel):
 
 
 class FolderOut(BaseModel):
-    """A folder in the switcher. System folders use their role as `id`; labels use Gmail's label ID.
+    """A folder in the switcher. System folders use their role as `id`; the account's own folders use the
+    provider's ID (Gmail label ID, Outlook folder ID, iCloud's encoded mailbox name).
     `unread` / `total` are null when the provider can't count the folder cheaply (Archive)."""
 
     id: str

@@ -24,8 +24,36 @@ struct ComponentsGalleryView: View {
             VStack(alignment: .leading, spacing: DS.Space.stack) {
                 ScreenHeader(title: "Components")
 
+                NavigationLink {
+                    IconsGalleryView()
+                } label: {
+                    HStack(spacing: DS.Space.inner) {
+                        PMIconView(.sparkle, size: DS.Icon.button)
+                        Text("Icons").textStyle(.bodyStrong)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: DS.Icon.inlineChevron, weight: .heavy))
+                    }
+                    .foregroundStyle(DS.Color.ink)
+                    .padding(.horizontal, DS.Space.s16)
+                    .frame(minHeight: DS.Size.minHit)
+                    .background(DS.Color.card, in: .ds(DS.Radius.r22))
+                }
+                .buttonStyle(PressableStyle())
+
                 section("Appearance") {
                     SegmentedControl(options: AppAppearance.allCases, selection: $appearance) { $0.title }
+                }
+
+                section("Palette") {
+                    HStack(spacing: DS.Space.rowGap) {
+                        swatch("Primary", "Main", DS.Color.primary, DS.Color.onPrimary)
+                        swatch("Fernwood", "Accent", DS.Color.fernwood, DS.Color.onFernwood)
+                    }
+                    HStack(spacing: DS.Space.rowGap) {
+                        swatch("Oat chai", "Accent", DS.Color.oatChai, DS.Color.onOatChai)
+                        swatch("Pop", "Rarely", DS.Color.pop, DS.Color.onPop)
+                    }
                 }
 
                 section("Type") {
@@ -51,8 +79,8 @@ struct ComponentsGalleryView: View {
                     HStack(spacing: DS.Space.rowGap) {
                         IconButton(systemName: "chevron.left", accessibilityLabel: "Back") {}
                         Spacer()
-                        IconButton(systemName: "archivebox", accessibilityLabel: "Archive") {}
-                        IconButton(systemName: "trash", accessibilityLabel: "Delete") {}
+                        IconButton(.archive, accessibilityLabel: "Archive") {}
+                        IconButton(.delete, accessibilityLabel: "Delete") {}
                         IconButton(systemName: "xmark", accessibilityLabel: "Close", variant: .filled) {}
                     }
                 }
@@ -120,8 +148,7 @@ struct ComponentsGalleryView: View {
                 section("HeroCard") {
                     HeroCard {
                         HStack(spacing: DS.Space.rowGap) {
-                            Image(systemName: "sparkles")
-                                .font(.system(size: DS.Icon.small, weight: .semibold))
+                            PMIconView(.sparkle, size: DS.Icon.small)
                             Text("Sorted 38 new emails overnight").textStyle(.label)
                         }
                         Text("4 need you today").textStyle(.titleS)
@@ -136,8 +163,7 @@ struct ComponentsGalleryView: View {
                     }
                     HeroCard(variant: .summary) {
                         HStack(spacing: DS.Space.rowGap) {
-                            Image(systemName: "sparkles")
-                                .font(.system(size: DS.Icon.label, weight: .semibold))
+                            PMIconView(.summary, size: DS.Icon.label)
                             Text("Summary").textStyle(.cardTitle)
                         }
                         Text("Priya wants to move Wednesday's pipeline review to Thursday at 2 PM because Marcus is out.")
@@ -218,11 +244,8 @@ struct ComponentsGalleryView: View {
                 section("Toast and Menu") {
                     Toast(message: "Archived")
                         .frame(maxWidth: .infinity)
-                    MenuCard(items: [
-                        .init(title: "Cleanup", systemImage: "archivebox", badge: "1,206") {},
-                        .init(title: "Settings", systemImage: "gearshape") {},
-                    ])
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    AvatarMenu(cleanupCount: 1206, onCleanup: {}, onSettings: {})
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
 
                 section("FloatingSheet") {
@@ -233,15 +256,13 @@ struct ComponentsGalleryView: View {
             }
             .padding(.horizontal, DS.Space.screenH)
             .padding(.top, DS.Space.topInset)
-            .padding(.bottom, 130)
+            .padding(.bottom, DS.Size.barItem + DS.Space.section + DS.Space.s32)
         }
         .scrollIndicators(.hidden)
         .foregroundStyle(DS.Color.ink)
         .background(DS.Color.bg)
         .overlay(alignment: .bottom) {
             ZStack(alignment: .bottom) {
-                BottomFade(height: 130)
-                    .ignoresSafeArea()
                 BottomBar(selection: $tab, activeFilterCount: showOnly.count, onFilter: { showFilterSheet = true })
             }
         }
@@ -263,7 +284,7 @@ struct ComponentsGalleryView: View {
         let pill = SwipePill(
             id: action.rawValue,
             title: action == .toggleRead ? "Unread" : action.label,
-            systemImage: action.icon,
+            icon: action.icon,
             fill: action.fill,
             foreground: action.textColor,
             removesRow: false,
@@ -289,6 +310,18 @@ struct ComponentsGalleryView: View {
                 .foregroundStyle(DS.Color.muted)
             content()
         }
+    }
+
+    /// A named color with its text color on it, as the B1 palette lists them.
+    private func swatch(_ name: String, _ role: String, _ fill: Color, _ text: Color) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(name).textStyle(.bodyStrong)
+            Text(role).textStyle(.caption)
+        }
+        .foregroundStyle(text)
+        .padding(DS.Space.s12)
+        .frame(maxWidth: .infinity, minHeight: DS.Size.buttonL * 1.5, alignment: .bottomLeading)
+        .background(fill, in: .ds(DS.Radius.r24))
     }
 
     private func chipRow(_ titles: [String], isOn: @escaping (String) -> Bool, toggle: @escaping (String) -> Void) -> some View {

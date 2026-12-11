@@ -11,19 +11,20 @@ struct SettingsView: View {
     @AppStorage(Prefs.swipeLeft) private var swipeLeft = SwipeAction.defaultLeft
     @AppStorage(Prefs.swipeRight) private var swipeRight = SwipeAction.defaultRight
     @AppStorage(Prefs.showShelf) private var showShelf = true
-    @AppStorage(Prefs.shelfSecondPage) private var secondPage = ShelfSecondPage.twoSquares
+    @AppStorage(Prefs.seenWidgets) private var seenWidgets = ""
+    @AppStorage(Prefs.shelfLayout) private var shelfLayout = ShelfLayout.standard
     @AppStorage(Prefs.notifications) private var notifications = NotificationLevel.priority
     @AppStorage(Prefs.aiSorting) private var aiSorting = true
     @AppStorage(Prefs.dropNudge) private var dropNudge = DropNudge.seven
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: DS.Space.stack) {
+            VStack(alignment: .leading, spacing: DS.Space.section) {
                 ScreenHeader(title: "Settings")
 
                 VStack(alignment: .leading, spacing: DS.Space.rowGap) {
                     GroupLabel(title: "Appearance")
-                        .padding(.leading, 6)
+                        .padding(.leading, DS.Space.s16)
                     SegmentedControl(options: AppAppearance.allCases, selection: $appearance) { $0.title }
                 }
 
@@ -48,7 +49,7 @@ struct SettingsView: View {
 
                 SettingsGroup(label: "Inbox") {
                     SettingsRow(title: "Swipe actions", value: LocalizedStringKey("\(swipeLeft.label), \(swipeRight.label)")) { router.push(.settingsPage(.swipeActions)) }
-                    SettingsRow(title: "Widgets", value: LocalizedStringKey(showShelf ? secondPage.title : "Hidden")) { router.push(.settingsPage(.widgets)) }
+                    SettingsRow(title: "Widgets", value: LocalizedStringKey(showShelf ? (shelfLayout.pages.count == 1 ? "1 page" : "\(shelfLayout.pages.count) pages") : "Hidden"), showsNewDot: SeenWidgets.hasNew(raw: seenWidgets, layout: shelfLayout), action: { router.push(.settingsPage(.widgets)) }) { EmptyView() }
                     SettingsRow(title: "Notifications", value: LocalizedStringKey(notifications.title)) { router.push(.settingsPage(.notifications)) }
                     SettingsRow(title: "AI sorting", value: aiSorting ? "On" : "Off") { router.push(.settingsPage(.aiSorting)) }
                     SettingsRow(title: "Morning Drop", value: LocalizedStringKey(dropNudge.title)) { router.push(.settingsPage(.morningDrop)) }
@@ -105,6 +106,7 @@ struct SettingsDetailView: View {
     let page: SettingsPage
 
     @Environment(MailStore.self) private var store
+    @Environment(Router.self) private var router
     @Environment(UndoCenter.self) private var toasts
 
     @AppStorage(Prefs.swipeLeft) private var swipeLeft = SwipeAction.defaultLeft
@@ -113,14 +115,13 @@ struct SettingsDetailView: View {
     @AppStorage(Prefs.swipeLeftShort2) private var swipeLeftShort2 = SwipeAction.defaultLeftShort2
     @AppStorage(Prefs.swipeRightShort) private var swipeRightShort = SwipeAction.defaultRightShort
     @AppStorage(Prefs.showShelf) private var showShelf = true
-    @AppStorage(Prefs.shelfSecondPage) private var secondPage = ShelfSecondPage.twoSquares
     @AppStorage(Prefs.notifications) private var notifications = NotificationLevel.priority
     @AppStorage(Prefs.aiSorting) private var aiSorting = true
     @AppStorage(Prefs.dropNudge) private var dropNudge = DropNudge.seven
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: DS.Space.stack) {
+            VStack(alignment: .leading, spacing: DS.Space.section) {
                 ScreenHeader(title: title)
                 content
             }
@@ -132,9 +133,15 @@ struct SettingsDetailView: View {
         .background(DS.Color.bg)
     }
 
+    /// The left-swipe set the three slots match, or nil when they were set one by one.
+    private var currentLeftPreset: SwipeLeftPreset? {
+        SwipeLeftPreset.allCases.first { $0.slots == [swipeLeft, swipeLeftShort, swipeLeftShort2] }
+    }
+
     private var title: LocalizedStringKey {
         switch page {
         case .swipeActions: "Swipe actions"
+        case .swipeCustomize: "More customization"
         case .widgets: "Widgets"
         case .notifications: "Notifications"
         case .aiSorting: "AI sorting"
@@ -146,6 +153,30 @@ struct SettingsDetailView: View {
     private var content: some View {
         switch page {
         case .swipeActions:
+            // A visual example (Dec 10, Dan): two left-swipe sets, each shown as a sample message
+            // swiped open on its three buttons, picked with the circle on the right. The individual
+            // slots (and the right swipe) are only on the More customization page.
+            VStack(alignment: .leading, spacing: DS.Space.s16) {
+                ForEach(SwipeLeftPreset.allCases) { preset in
+                    SwipePresetOption(preset: preset, isSelected: currentLeftPreset == preset) {
+                        withAnimation(DS.Motion.quick) {
+                            swipeLeft = preset.slots[0]
+                            swipeLeftShort = preset.slots[1]
+                            swipeLeftShort2 = preset.slots[2]
+                        }
+                    }
+                }
+            }
+            SettingsGroup(label: "Pick each button") {
+                SettingsRow(
+                    title: "More customization",
+                    subtitle: LocalizedStringKey(currentLeftPreset == nil
+                        ? "Custom: \(swipeLeft.label), \(swipeLeftShort.label), \(swipeLeftShort2.label)"
+                        : "Swipe right: \(swipeRight.label), \(swipeRightShort.label)"),
+                    action: { router.push(.settingsPage(.swipeCustomize)) }
+                ) { EmptyView() }
+            }
+        case .swipeCustomize:
             chipGroup("Full swipe left", SwipeAction.allCases, selection: $swipeLeft, title: \.label)
             chipGroup("Swipe left, second", SwipeAction.allCases, selection: $swipeLeftShort, title: \.label)
             chipGroup("Swipe left, third", SwipeAction.allCases, selection: $swipeLeftShort2, title: \.label)
@@ -153,9 +184,7 @@ struct SettingsDetailView: View {
             chipGroup("Swipe right, second", SwipeAction.allCases, selection: $swipeRightShort, title: \.label)
             note("A short swipe reveals the buttons; a full swipe runs the outermost one. Delete and Unsubscribe are always in the long-press menu, and every swipe action is also a VoiceOver action.")
         case .widgets:
-            chipGroup("Widget shelf", [true, false], selection: $showShelf) { $0 ? "Show" : "Hide" }
-            chipGroup("Second page", ShelfSecondPage.allCases, selection: $secondPage, title: \.title)
-            note("Page 1 is always Needs you. Page 2 shows Unread by account with Bills due, or Unread by account on its own.")
+            WidgetsPane()
         case .notifications:
             chipGroup("Notify me about", NotificationLevel.allCases, selection: $notifications, title: \.title)
             note("Priority only alerts you about urgent mail and VIPs who need a reply. Push arrives with M9.")
@@ -180,7 +209,7 @@ struct SettingsDetailView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: DS.Space.rowGap) {
             GroupLabel(title: label)
-                .padding(.leading, 6)
+                .padding(.leading, DS.Space.s16)
             FlowChips(options: options, selection: selection, title: title)
         }
     }
@@ -198,7 +227,9 @@ struct SettingsDetailView: View {
         Text(text)
             .textStyle(.caption)
             .foregroundStyle(DS.Color.muted)
-            .padding(.horizontal, 6)
+            .padding(.horizontal, DS.Space.s16)
+            // A note belongs to the block above it.
+            .padding(.top, DS.Space.rowGap - DS.Space.section)
     }
 
     private func restartDrop() {
@@ -282,15 +313,15 @@ struct AccountDetailView: View {
     @Environment(Router.self) private var router
 
     @State private var isDisconnecting = false
-    @State private var isRenaming = false
     @State private var nickname = ""
+    @FocusState private var isEditingNickname: Bool
 
     var body: some View {
         let connected = store.account(id: accountID)
         let account = connected?.kind ?? .gmail
         let name = connected?.name ?? account.name
         ScrollView {
-            VStack(alignment: .leading, spacing: DS.Space.stack) {
+            VStack(alignment: .leading, spacing: DS.Space.section) {
                 ScreenHeader(title: LocalizedStringKey(name))
                 HStack(spacing: DS.Space.inner) {
                     AccountBadge(account: account)
@@ -303,17 +334,42 @@ struct AccountDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(DS.Color.card, in: .ds(DS.Radius.r28))
 
-                SettingsGroup(label: "Name") {
-                    SettingsRow(
-                        title: "Name",
-                        subtitle: "Shown in the switcher and on emails",
-                        value: LocalizedStringKey(name),
-                        action: {
-                            nickname = connected?.nickname ?? ""
-                            isRenaming = true
+                SettingsGroup(label: "Nickname") {
+                    HStack(spacing: DS.Space.inner) {
+                        TextField(account.name, text: $nickname)
+                            .textStyle(.bodyStrong)
+                            .foregroundStyle(DS.Color.ink)
+                            .textInputAutocapitalization(.words)
+                            .autocorrectionDisabled()
+                            .submitLabel(.done)
+                            .focused($isEditingNickname)
+                            .onSubmit { Task { await rename() } }
+                            .accessibilityLabel("Nickname")
+                            // The whole row is the field, so a tap anywhere on it starts typing.
+                            .frame(maxWidth: .infinity, minHeight: DS.Size.settingsRow, alignment: .leading)
+                        if isEditingNickname && !nickname.isEmpty {
+                            Button {
+                                nickname = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: DS.Icon.small))
+                                    .foregroundStyle(DS.Color.muted)
+                                    .frame(width: DS.Size.minHit, height: DS.Size.minHit)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.trailing, -DS.Space.s12)
+                            .accessibilityLabel("Clear nickname")
                         }
-                    ) { EmptyView() }
+                    }
+                    .padding(.horizontal, DS.Space.s12)
                 }
+                Text("Shown in the switcher, on every email and in widgets. Leave it empty to use “\(account.name)”.")
+                    .textStyle(.caption)
+                    .foregroundStyle(DS.Color.muted)
+                    .padding(.horizontal, DS.Space.s16)
+                    // A note belongs to the block above it.
+                    .padding(.top, DS.Space.rowGap - DS.Space.section)
 
                 SettingsGroup(label: "Status") {
                     SettingsRow(title: "Connection", value: LocalizedStringKey(status(connected)), showsChevron: false, action: {}) { EmptyView() }
@@ -327,7 +383,9 @@ struct AccountDetailView: View {
                     Text("Preview data")
                         .textStyle(.caption)
                         .foregroundStyle(DS.Color.muted)
-                        .padding(.horizontal, 6)
+                        .padding(.horizontal, DS.Space.s16)
+                        // A note belongs to the block above it.
+                        .padding(.top, DS.Space.rowGap - DS.Space.section)
                 } else if let connected {
                     if connected.needsReauth {
                         ConnectAccountButton(account: account, title: "Sign in to \(name) again", loginHint: connected.email)
@@ -339,7 +397,9 @@ struct AccountDetailView: View {
                     Text("Disconnecting removes this account's mail from the app. Nothing changes in \(account.name).")
                         .textStyle(.caption)
                         .foregroundStyle(DS.Color.muted)
-                        .padding(.horizontal, 6)
+                        .padding(.horizontal, DS.Space.s16)
+                        // A note belongs to the block above it.
+                        .padding(.top, DS.Space.rowGap - DS.Space.section)
                 }
             }
             .padding(.horizontal, DS.Space.screenH)
@@ -347,18 +407,18 @@ struct AccountDetailView: View {
         }
         .scrollIndicators(.hidden)
         .background(DS.Color.bg)
-        .alert("Name this account", isPresented: $isRenaming) {
-            TextField(account.name, text: $nickname)
-                .textInputAutocapitalization(.words)
-            Button("Cancel", role: .cancel) {}
-            Button("Save") { Task { await rename() } }
-        } message: {
-            Text("Leave it empty to use “\(account.name)”.")
+        .onAppear { nickname = store.account(id: accountID)?.nickname ?? "" }
+        // Leaving the field saves it, like Return does.
+        .onChange(of: isEditingNickname) { _, editing in
+            if !editing { Task { await rename() } }
         }
     }
 
     private func rename() async {
-        let value = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The backend keeps up to 64 characters.
+        let value = String(nickname.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
+        nickname = value
+        guard value != (store.account(id: accountID)?.nickname ?? "") else { return }
         // Optimistic (C11): the new name shows everywhere at once; a failure puts the old one back.
         let before = store.connectedAccounts
         var accounts = before
@@ -370,6 +430,8 @@ struct AccountDetailView: View {
             toasts.show(value.isEmpty ? "Name cleared" : "Renamed to \(value)")
         } catch {
             store.connectedAccounts = before
+            // The field goes back too, so it never shows a name the app isn't using.
+            nickname = before.first { $0.id == accountID }?.nickname ?? ""
             toasts.showError("Couldn't rename the account")
         }
     }
@@ -398,7 +460,7 @@ struct AddAccountView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: DS.Space.stack) {
+            VStack(alignment: .leading, spacing: DS.Space.section) {
                 ScreenHeader(title: "Add account")
                 SettingsGroup(label: "Personal accounts") {
                     ForEach(AccountKind.mailAccounts) { account in
@@ -408,7 +470,9 @@ struct AddAccountView: View {
                 Text("Work accounts (Microsoft 365, Google Workspace) aren’t supported.")
                     .textStyle(.caption)
                     .foregroundStyle(DS.Color.muted)
-                    .padding(.horizontal, 6)
+                    .padding(.horizontal, DS.Space.s16)
+                    // A note belongs to the block above it.
+                    .padding(.top, DS.Space.rowGap - DS.Space.section)
             }
             .padding(.horizontal, DS.Space.screenH)
             .padding(.top, DS.Space.topInset)
@@ -420,8 +484,9 @@ struct AddAccountView: View {
 
 // MARK: - Connecting
 
-/// Runs a provider sign-in. Gmail opens Google's page in a browser sheet; the backend does the OAuth
-/// exchange and keeps the tokens (SPEC A2). Outlook and iCloud arrive in M4.
+/// Runs a provider sign-in. Gmail and Outlook open Google's or Microsoft's page in a browser sheet; the
+/// backend does the OAuth exchange and keeps the tokens (SPEC A2). iCloud has its own page instead
+/// (address + app-specific password, `ICloudSignInView`).
 @MainActor
 private struct AccountConnector {
     let store: MailStore
@@ -435,11 +500,7 @@ private struct AccountConnector {
             toasts.show("Preview data · nothing to connect")
             return false
         }
-        guard account == .gmail else {
-            toasts.show("\(account.name) connects in M4")
-            return false
-        }
-        switch await sync.connectGmail(using: auth, loginHint: loginHint) {
+        switch await sync.connectWithSignIn(account, using: auth, loginHint: loginHint) {
         case .connected:
             toasts.signalSuccess()
             toasts.show("\(account.name) connected")
@@ -463,8 +524,14 @@ private struct ConnectAccountButton: View {
     @Environment(\.webAuthenticationSession) private var auth
     @State private var isConnecting = false
 
+    @Environment(Router.self) private var router
+
     var body: some View {
         PrimaryButton(title: LocalizedStringKey(isConnecting ? "Connecting…" : title), isEnabled: !isConnecting) {
+            if account == .icloud {
+                router.push(.icloudSignIn(email: loginHint))
+                return
+            }
             Task {
                 isConnecting = true
                 _ = await AccountConnector(store: store, toasts: toasts, auth: auth).connect(account, loginHint: loginHint)
@@ -491,6 +558,10 @@ private struct ConnectAccountRow: View {
             showsChevron: false,
             action: {
                 guard !isConnecting else { return }
+                if account == .icloud {
+                    router.push(.icloudSignIn(email: nil))
+                    return
+                }
                 Task {
                     isConnecting = true
                     if await AccountConnector(store: store, toasts: toasts, auth: auth).connect(account) {
@@ -510,5 +581,116 @@ private struct ConnectAccountRow: View {
         let method = account == .icloud ? "App-specific password" : "Sign in with \(account == .gmail ? "Google" : "Microsoft")"
         if connected.isEmpty { return method }
         return connected.count == 1 ? "Add another · \(connected[0].email) is connected" : "Add another · \(connected.count) connected"
+    }
+}
+
+// MARK: - Swipe presets
+
+/// The two left-swipe sets offered on the Swipe actions page, listed full swipe first.
+/// TODO(spec): the second set is a proposal (a delete-first layout); swap it if Dan prefers another.
+enum SwipeLeftPreset: String, CaseIterable, Identifiable {
+    case archiveFirst, deleteFirst
+    var id: String { rawValue }
+
+    /// The faint line above the option: what it's like, then what a full swipe does.
+    var caption: LocalizedStringKey {
+        switch self {
+        case .archiveFirst: "The tidy one: a long swipe tucks it into Archive"
+        case .deleteFirst: "The no-nonsense one: a long swipe sends it to Trash"
+        }
+    }
+
+    var slots: [SwipeAction] {
+        switch self {
+        case .archiveFirst: [SwipeAction.defaultLeft, SwipeAction.defaultLeftShort, SwipeAction.defaultLeftShort2]
+        case .deleteFirst: [.delete, .archive, .snooze]
+        }
+    }
+}
+
+/// One choice: a read sample message resting swiped left on the set's three buttons (outermost,
+/// the full-swipe one, at the right edge, as in the Inbox), and a selection circle beside it.
+/// The whole option is one button; the sample itself doesn't move.
+private struct SwipePresetOption: View {
+    let preset: SwipeLeftPreset
+    let isSelected: Bool
+    let action: () -> Void
+
+    /// Just under the 55% full-swipe threshold, so all three buttons show side by side.
+    private static let reveal: CGFloat = -0.54
+
+    private static let sample = MessageRowData(
+        sender: "Northwind Air",
+        email: "trips@northwind.example",
+        initials: "NA",
+        time: "9:41",
+        subject: "Your boarding pass is ready",
+        snippet: "Gate B12, boarding at 8:05. Add it to Wallet before you leave.",
+        category: "Travel",
+        accountName: "Gmail"
+    )
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Space.s8) {
+            Text(preset.caption)
+                .textStyle(.caption)
+                .foregroundStyle(DS.Color.muted)
+                .padding(.leading, DS.Space.s16)
+                .accessibilityHidden(true)
+            tile
+        }
+    }
+
+    private var tile: some View {
+        Button(action: action) {
+            HStack(spacing: DS.Space.inner) {
+                SwipeRow(
+                    id: "settings-swipe-\(preset.rawValue)",
+                    trailing: preset.slots.reversed().map(Self.pill),
+                    openID: .constant(nil),
+                    isEnabled: false,
+                    previewReveal: Self.reveal
+                ) {
+                    MessageRow(message: Self.sample)
+                }
+                .clipShape(.ds(DS.Radius.r24))
+                .allowsHitTesting(false)
+                selectionCircle
+            }
+            .padding(DS.Space.s12)
+            .background(DS.Color.sunkenSoft, in: .ds(DS.Radius.r30))
+            .overlay {
+                if isSelected {
+                    RoundedRectangle.ds(DS.Radius.r30).strokeBorder(DS.Color.primary, lineWidth: DS.Border.emphasis)
+                }
+            }
+            .contentShape(.ds(DS.Radius.r30))
+        }
+        .buttonStyle(PressableStyle(scale: 0.98))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Swipe left shows \(preset.slots.map(\.label).joined(separator: ", ")). A full swipe runs \(preset.slots[0].label).")
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private var selectionCircle: some View {
+        ZStack {
+            Circle()
+                .strokeBorder(isSelected ? DS.Color.primary : DS.Color.line, lineWidth: DS.Border.emphasis)
+            if isSelected {
+                Circle().fill(DS.Color.primary)
+                Image(systemName: "checkmark")
+                    .font(.system(size: DS.Icon.label, weight: .bold))
+                    .foregroundStyle(DS.Color.onPrimary)
+                    .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .frame(width: DS.Size.chevronCircle, height: DS.Size.chevronCircle)
+    }
+
+    private static func pill(_ action: SwipeAction) -> SwipePill {
+        SwipePill(
+            id: action.rawValue, title: action.label, icon: action.icon,
+            fill: action.fill, foreground: action.textColor, removesRow: false, action: {}
+        )
     }
 }

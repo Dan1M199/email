@@ -78,16 +78,16 @@ enum FolderRole: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    var systemImage: String {
+    var icon: Glyph {
         switch self {
-        case .inbox: "tray"
-        case .starred: "star"
-        case .snoozed: "clock"
-        case .sent: "paperplane"
-        case .drafts: "doc"
-        case .archive: "archivebox"
-        case .junk: "xmark.bin"
-        case .trash: "trash"
+        case .inbox: .pm(.inbox)
+        case .starred: .pm(.pin)
+        case .snoozed: .pm(.snooze)
+        case .sent: .pm(.send)
+        case .drafts: .pm(.file)
+        case .archive: .pm(.archive)
+        case .junk: .pm(.junk)
+        case .trash: .pm(.delete)
         }
     }
 
@@ -173,7 +173,7 @@ enum FolderRef: Hashable, Codable {
         return nil
     }
 
-    var systemImage: String { role?.systemImage ?? "tag" }
+    var icon: Glyph { role?.icon ?? .sf("tag") }
 
     /// The wire value for the folder's own messages endpoint (`/v1/folders/{folder}/messages`).
     var wireID: String { role?.rawValue ?? labelID ?? "" }

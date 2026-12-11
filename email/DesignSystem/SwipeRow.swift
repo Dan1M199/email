@@ -7,7 +7,7 @@ import UIKit
 struct SwipePill: Identifiable {
     let id: String
     let title: String
-    let systemImage: String
+    let icon: Glyph
     let fill: Color
     let foreground: Color
     /// The row slides out when this action commits from a full swipe.
@@ -120,8 +120,7 @@ struct SwipeRow<Content: View>: View {
     /// A lone or armed pill pins its content 20 pt from the edge it was revealed from;
     /// pills sharing the space center theirs. The label hides under 80 pt or when it doesn't fit.
     private func pillView(_ pill: SwipePill, width: CGFloat, edgeAligned: Bool, armed: Bool) -> some View {
-        let icon = Image(systemName: pill.systemImage)
-            .font(.system(size: DS.Icon.bar, weight: .semibold))
+        let icon = GlyphView(pill.icon, size: DS.Icon.bar, pmSize: DS.Icon.barAction)
             .contentTransition(.symbolEffect(.replace))
             .scaleEffect(armed && !reduceMotion ? DS.Swipe.armedIconScale : 1)
         let content = ViewThatFits(in: .horizontal) {
