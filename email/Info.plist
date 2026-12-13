@@ -4,6 +4,7 @@
 <dict>
     <key>PMKeychainGroup</key><string>$(AppIdentifierPrefix)com.emaildan.dan.shared</string>
     <key>PMEnvironment</key><string>$(APNS_ENVIRONMENT)</string>
+    <key>PMServerURL</key><string>$(PM_SERVER_URL)</string>
     <key>NSUserActivityTypes</key><array><string>INSendMessageIntent</string></array>
     <key>UIBackgroundModes</key><array><string>remote-notification</string></array>
 	<key>CADisableMinimumFrameDurationOnPhone</key>

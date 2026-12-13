@@ -7,8 +7,10 @@ import Observation
 final class AppSession {
     private static let tokenKey = "appToken"
     private static let serverKey = "serverURL"
-    /// The simulator reaches the Mac's backend at localhost. A real iPhone needs the tunnel URL (backend/README).
-    static let defaultServer = URL(string: "http://localhost:8000")!
+    /// The build's `PM_SERVER_URL` (Info.plist `PMServerURL`): localhost in the simulator, the ngrok domain
+    /// on a phone (backend/README). A server typed in Developer → Server still wins.
+    static let defaultServer = (Bundle.main.object(forInfoDictionaryKey: "PMServerURL") as? String)
+        .flatMap(serverURL(from:)) ?? URL(string: "http://localhost:8000")!
 
     private(set) var token: String?
     private(set) var serverURL: URL

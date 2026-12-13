@@ -1080,6 +1080,7 @@ Stop after each milestone for Dan to review on a real iPhone in both themes.
 - iCloud app-specific password (account.apple.com → Sign-In and Security → App-Specific Passwords), typed into Settings → Add account → iCloud.
 - Anthropic API key from console.anthropic.com, stored only in the backend's secret store.
 - A host for the backend (Azure Container Apps or AWS) and a managed Postgres.
+- The launch path (hosting, multi-user, Google and Microsoft verification, App Store) is in `Design/LAUNCH_PLAN.md`.
 - **Connect push notifications (to do, later).** The code is built (see Notifications); these steps turn it on. Full backend steps are in `backend/NOTIFICATIONS.md`.
   1. Apple Developer portal → Identifiers: explicit App IDs `com.emaildan.dan`, `com.emaildan.dan.PaperMailNotificationService` and `com.emaildan.dan.PaperMailNotificationContent`.
   2. Create the App Group `group.com.emaildan.dan` and assign it to all three. Turn on Keychain Sharing for all three.
@@ -1090,11 +1091,13 @@ Stop after each milestone for Dan to review on a real iPhone in both themes.
   7. `pip install -r requirements.txt`, `alembic upgrade head`, restart the API and worker. Allow outbound HTTPS to `api.push.apple.com` and `api.sandbox.push.apple.com`.
   8. Check on a real iPhone: the three lock-screen alerts, both long-press previews, and an action from the lock screen.
 
-## D4. Build status (updated Dec 10, 2026)
+## D4. Build status (updated Dec 13, 2026)
 
 **Where we are:** M0–M3 are done and the app runs on Dan's real Gmail through the backend (`backend/`, see its README). On Dec 9 we paused before M4 for a UX and logic pass: the mailbox switcher became a full mailbox and folder navigator (multi-account, folders, labels, favorites), and the whole app got a speed pass (C11 "Speed rules"). Mock data (`Resources/MockData.json`) feeds SwiftUI previews and the Components screen only. No AI calls yet. Verified on the iPhone 17 and 18 Pro Max simulators (iOS 27.2): Day and Night against the fake Gmail, Day against real Gmail; not yet reviewed on a real iPhone.
 
 **Next:** M4 is built (Dec 10) and, since Dec 12, runs on Dan's real Gmail, Outlook and iCloud in the simulator (Entra registration and iCloud app-specific password done). It needs a device review on a real iPhone. Then M5.
+
+**On the iPhone (Dec 13):** the app now runs on Dan's iPhone against the Mac's backend. The API, worker and an ngrok tunnel run as launch agents at a fixed domain; phone Debug builds default to it (`PM_SERVER_URL`), the simulator to localhost (`backend/README.md` → A real iPhone). Signing uses the free personal team (`PM_ENTITLEMENTS_VARIANT=-personal`, see D3). The path from here to hosting and an App Store launch is `Design/LAUNCH_PLAN.md`. Next: UI tweaks from device review.
 
 | # | Status | Notes |
 |---|---|---|

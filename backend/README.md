@@ -84,17 +84,20 @@ The worker renews each mailbox's `users.watch` a day before it expires.
 
 ### A real iPhone
 
-The phone can't reach `localhost`. Run a tunnel and use its HTTPS URL everywhere:
+The phone reaches the Mac through a fixed ngrok domain, `https://polygon-revolving-deflector.ngrok-free.dev`
+(free plan, one static domain). Three launch agents in `~/Library/LaunchAgents` start at login and restart on
+crash: `com.papermail.api`, `com.papermail.worker` and `com.papermail.ngrok`. Logs: `~/Library/Logs/PaperMail/`.
 
 ```bash
-brew install cloudflared
-cloudflared tunnel --url http://localhost:8000
+launchctl kickstart -k gui/$(id -u)/com.papermail.api      # restart the API (after .env or code changes)
+launchctl kickstart -k gui/$(id -u)/com.papermail.worker   # restart the worker
+launchctl bootout gui/$(id -u)/com.papermail.api           # stop one (bootstrap … <plist> starts it again)
 ```
 
-Set `PUBLIC_BASE_URL=https://<random>.trycloudflare.com` in `.env` (restart the API), add
-`https://<random>.trycloudflare.com/oauth/google/callback` to the OAuth client's redirect URIs, and enter
-the same URL in the app's sign-in screen (Developer → Server). Quick tunnels get a new name each run; a
-named Cloudflare tunnel keeps one.
+`PUBLIC_BASE_URL` in `.env` is the ngrok domain. Phone Debug builds use it by default (`PM_SERVER_URL`), the
+simulator uses localhost. The OAuth redirect URIs include `https://polygon-revolving-deflector.ngrok-free.dev/oauth/google/callback`
+and `/oauth/microsoft/callback`. In a browser, ngrok's free plan shows a one-time "Visit Site" warning page;
+the app's API calls don't see it. The Mac has to be awake.
 
 ## Connect Outlook (SPEC D3)
 
