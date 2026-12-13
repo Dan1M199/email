@@ -81,6 +81,14 @@ class Settings(BaseSettings):
     # How much of an Outlook or iCloud inbox the first sync pulls.
     initial_sync_limit: int = 500
 
+    # Anthropic API (SPEC A3). The key lives only here. Empty: AI features answer "AI isn't set up yet".
+    anthropic_api_key: str = ""
+    # Model IDs (A3: AI_MODEL_FAST, AI_MODEL_SMART), swappable without an app release.
+    ai_model_fast: str = "claude-haiku-5-5"
+    ai_model_smart: str = "claude-sonnet-5-5"
+    # "anthropic" or "fake" (APP_ENV=dev only): canned drafts for UI work before the key exists.
+    ai_client: str = "anthropic"
+
     @property
     def is_dev(self) -> bool:
         return self.app_env == "dev"

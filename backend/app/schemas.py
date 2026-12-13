@@ -182,13 +182,68 @@ class ActionOut(BaseModel):
     messages: list[MessageOut]
 
 
+class AttachmentIn(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    content_type: str = Field(default="application/octet-stream", max_length=127)
+    # Base64 of the file's bytes.
+    data: str
+    # Set for an image shown inline in the HTML body (`cid:`).
+    content_id: str | None = Field(default=None, max_length=200)
+
+
 class SendIn(BaseModel):
     account_id: uuid.UUID
     to: list[str] = Field(min_length=1)
     cc: list[str] = []
+    bcc: list[str] = []
     subject: str
+    # Plain text; with `html`, the multipart/alternative's text part.
     body: str
+    html: str | None = None
+    attachments: list[AttachmentIn] = []
     reply_to_id: uuid.UUID | None = None
+    # The provider draft this message was saved as; removed once it's sent.
+    draft_id: str | None = None
+
+
+class DraftIn(BaseModel):
+    """A compose draft synced to the provider's Drafts (C7)."""
+
+    account_id: uuid.UUID
+    draft_id: str | None = None
+    to: list[str] = []
+    cc: list[str] = []
+    bcc: list[str] = []
+    subject: str = ""
+    body: str = ""
+    html: str | None = None
+    attachments: list[AttachmentIn] = []
+    reply_to_id: uuid.UUID | None = None
+
+
+class DraftOut(BaseModel):
+    draft_id: str
+
+
+class ContactOut(BaseModel):
+    name: str
+    email: str
+    # Higher is more often and more recently emailed.
+    score: float
+
+
+class ComposeDraftIn(BaseModel):
+    """Write with AI (C7 state 5). `refine` with `previous_draft` re-runs with that instruction (state 6)."""
+
+    prompt: str = Field(min_length=1, max_length=4000)
+    tone: Literal["friendly", "formal", "short", "detailed"] = "friendly"
+    from_account: uuid.UUID
+    recipients: list[str] = []
+    subject: str = ""
+    thread_message_ids: list[uuid.UUID] = Field(default=[], max_length=20)
+    existing_body: str = Field(default="", max_length=50_000)
+    refine: Literal["shorter", "warmer", "formal"] | None = None
+    previous_draft: str | None = Field(default=None, max_length=50_000)
 
 
 class SendOut(BaseModel):

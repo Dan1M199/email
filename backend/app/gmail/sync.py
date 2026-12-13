@@ -14,12 +14,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import crypto
-from ..common import ARCHIVE, FolderNotFound, build_mime, gather, http_client, token_getter, with_account_lock
+from ..common import ARCHIVE, FolderNotFound, Outgoing, build_mime, gather, http_client, token_getter, with_account_lock
 from ..config import Settings
 from ..db import sessionmaker
 from ..models import Account, Message
 from . import oauth
-from .client import FakeGmailClient, GmailClient, GoogleGmailClient, HistoryExpired
+from .client import FakeGmailClient, GmailClient, GmailError, GoogleGmailClient, HistoryExpired
 from .parse import Body, extract_body, row_fields
 
 log = logging.getLogger(__name__)
@@ -503,18 +503,30 @@ async def message_body(session: AsyncSession, message: Message, account: Account
 # MARK: - Send
 
 
-async def send(
-    account: Account,
-    to: list[str],
-    cc: list[str],
-    subject: str,
-    text: str,
-    reply_to: Message | None,
-    settings: Settings,
-) -> str:
-    mime = build_mime(account, to, cc, subject, text, reply_to)
-    thread_id = reply_to.thread_id if reply_to is not None and reply_to.account_id == account.id else None
-    return await client_for(account, settings).send(bytes(mime), thread_id)
+async def send(account: Account, outgoing: Outgoing, settings: Settings) -> str:
+    mime = build_mime(account, outgoing)
+    return await client_for(account, settings).send(bytes(mime), _thread(account, outgoing))
+
+
+def _thread(account: Account, outgoing: Outgoing) -> str | None:
+    reply_to = outgoing.reply_to
+    return reply_to.thread_id if reply_to is not None and reply_to.account_id == account.id else None
+
+
+async def save_draft(account: Account, outgoing: Outgoing, draft_id: str | None, settings: Settings) -> str:
+    """Gmail's drafts API keeps the draft's ID across updates."""
+    raw = bytes(build_mime(account, outgoing))
+    client = client_for(account, settings)
+    if draft_id:
+        try:
+            return await client.update_draft(draft_id, raw, _thread(account, outgoing))
+        except GmailError:
+            pass  # deleted elsewhere: make a new one
+    return await client.create_draft(raw, _thread(account, outgoing))
+
+
+async def delete_draft(account: Account, draft_id: str, settings: Settings) -> None:
+    await client_for(account, settings).delete_draft(draft_id)
 
 
 # MARK: - Worker jobs

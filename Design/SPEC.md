@@ -741,10 +741,128 @@ Peak moment: after a big cleanup, the count card animates down to 0 and shows "I
 
 ## C7. Compose
 
-- Compose button → sheet from bottom (large detent). Swipe down to dismiss → saves draft automatically, toast "Draft saved."
-- From field = pill showing account; tap to switch Gmail/iCloud/Outlook.
-- Send → sheet flies off upward; "Sending…" toast with **Undo send** for 5 s (actual send waits for that window).
-- AI assist button in the toolbar: "Shorten", "More formal", "Make friendlier", "Draft from bullet points." Always shows a diff/preview before replacing text.
+New message, reply, reply all and forward are one full-screen compose screen in six states, whose controls change with context. Visual reference: `Design/Paper-Mail-compose.png` (day only; night uses the existing night tokens, and the email body stays white). Built in `email/Screens/Compose/` with tokens in `DS+Compose.swift`; the body is a TextKit 2 `UITextView` (see "State 2").
+
+### Principle
+Only one set of tools is on screen at a time, and it follows what you're doing:
+- addressing → address fields + contact suggestions
+- writing → collapsed header + toolbar above the keyboard
+- Aa → Format panel instead of the keyboard
+- clip → Attach panel instead of the keyboard
+- Write with AI → prompt card
+Transitions are springs (response 0.38, dampingFraction 0.86), interruptible, and respect Reduce Motion (150 ms cross-fades).
+
+### Presentation
+- Full-screen cover over the current screen, background DS.Color.bg.
+- Header, 8 pt below the top safe area, 16 pt side insets:
+  - left: close button (44 pt circle, card fill, 1.5 line border, xmark)
+  - center: title in Archivo Black 18: "New message", "Reply" or "Forward"
+  - right: Send button, a 44 pt capsule with PMIcon.send 18 + "Send" in Bitter ExtraBold 15
+- Send states:
+  - enabled (primary fill, onPrimary text) when there's at least one valid recipient and either body text or an attachment
+  - otherwise disabled (sunken fill, muted text), but still tappable: tapping shows a short inline hint under the To row ("Add a recipient")
+- Close never asks. If there's any content, save the draft and show the toast "Saved to Drafts · Undo"; Undo reopens compose with everything intact. If there's no content, just close.
+
+### State 1 — Addressing (fields card)
+- 12 pt below the header: a card (radius 24, card fill, 1.5 line border) with rows separated by 1 pt line rules.
+- Each row: min height 48, label column 52 pt (Bitter SemiBold 14, muted), then the content.
+- Rows:
+  - From: an account chip (30 pt capsule, 1.5 line border, account badge 22 + "Gmail · dan@gmail.com" in Bitter Bold 14 + chevron.down). Tapping it opens a menu of connected accounts and their send-as addresses. New messages default to the account currently shown in the Inbox (All mail → last used). Replies default to the account that received the message.
+  - To: recipient tokens + a text field.
+  - Cc, Bcc: collapsed into one row reading "Tap to add" (muted). Tapping it expands into separate Cc and Bcc rows. Expand them automatically when replying all with Cc'd people.
+  - Subject.
+- Recipient tokens:
+  - 30 pt capsule, soft fill, softInk text, Bitter Bold 14, with a 22 pt avatar.
+  - Created on return, comma, space after a valid address, or when picking a suggestion.
+  - Invalid address: same token with a 1.5 pt swipeDelete border, plus an inline "Check this address" under the row.
+  - Tapping a token selects it; backspace on a selected token removes it; long-press shows Copy, Edit, Remove.
+- Suggestions while typing in To/Cc/Bcc:
+  - a "Suggestions" label (Bitter ExtraBold 13, muted), then a card list directly under the fields card
+  - rows 56 pt: avatar 36 + name (Bitter ExtraBold 15) + address (Bitter Medium 13, muted)
+  - source: device contacts plus recent correspondents from the backend, ranked by how often and how recently you've emailed them
+  - max 4 rows
+- Focus order: To → Subject → body. New messages start in To. Replies and forwards start in the body.
+
+### State 2 — Writing (body + toolbar)
+- When the body gets focus, the fields card collapses into a summary pill: 56 pt, radius 28, card fill, 1.5 line border.
+  - contents: first recipient's avatar 36 (or stacked avatars for more), "To Priya Shah" (or "To Priya + 2") in Bitter ExtraBold 14, the subject below it (Bitter Medium 13, muted, 1 line), and a 40 pt chevron.down circle
+  - use matchedGeometryEffect so the card morphs into the pill
+  - tapping the pill expands the fields again and moves focus to To
+- Body, 12 pt below the pill, 16 pt side insets: white (#FFFFFF), radius 10, 1.5 line hairline, inner padding 18. It must look like a real email:
+  - default text: Helvetica 16, line height 1.55, color #111111, in both day and night (the body stays white in night mode, like the message view)
+  - placeholder "Message" in #9A9A9A
+  - the signature for the From account is inserted below two blank lines; it updates if From changes
+  - replies/forwards: the quoted original sits below the signature as a collapsed row inside the body ("Show quoted text", Bitter Bold 13, link color). Tapping expands it as standard email quoting.
+- Rich text editing: use a UITextView (TextKit 2) wrapped in UIViewRepresentable, backed by NSAttributedString, so formatting, selection and the custom keyboard panels work reliably. (If the SwiftUI TextEditor + AttributedString rich text on our minimum iOS covers all of this, you may use it instead; tell me which you chose and why.)
+- Toolbar: the text view's inputAccessoryView, a row 12 pt from each side, gap 6:
+  - Aa (44 pt circle, Archivo Black 17)
+  - attach, camera, photos (44 pt circles, card fill, 1.5 line border)
+  - "Write with AI": flexible-width 44 pt capsule, soft fill, softInk, PMIcon.aiwrite 16 + Bitter ExtraBold 14
+  - the active button turns ink-filled with a bg-colored icon (duotone icon allowed)
+- The toolbar is visible whenever the body is focused. It's hidden while addressing.
+
+### State 3 — Format panel (tap Aa)
+- Replace the keyboard by setting the text view's inputView to the panel; the toolbar stays on top. Height = the last keyboard height (default 336).
+- Panel: bg fill, 1.5 line top border, padding 16, gap 12:
+  - header: "Format" (Archivo Black 18) + "Done" (Bitter ExtraBold 15, link color), which brings the keyboard back
+  - row 1: B, I, U, S toggles (48 pt tall, radius 16, equal width). Active = ink fill, bg text. They reflect the formatting at the cursor/selection.
+  - row 2: font menu (Helvetica, Georgia, Times New Roman, Courier, System) + size stepper (− 16 +, steps 12/14/16/18/22/28)
+  - row 3: 5 color swatches, 36 pt circles: #111111, #2F7D4F, #2E5AAC, #B5473A, #7A7F86. Selected gets a 2 pt bg ring + 2 pt ink ring.
+  - row 4: bullet list, numbered list, outdent, indent, quote (48 pt buttons)
+- Formatting applies to the selection, or to new typing if there's no selection. Undo/redo via the system shake and three-finger gestures.
+
+### State 4 — Attach panel (tap the clip)
+- Same inputView mechanism and height. Header "Attach" + "Done".
+- One row of 4 recent photos from PhotoKit (radius 14, square). Tap to toggle; selected shows a 3 pt primary ring and a numbered badge. If photo access is limited or denied, hide this row; "All photos" still works through PHPicker with no permission needed.
+- 2×2 grid of 52 pt buttons (radius 18, card fill, 1.5 line border, icon 20 + label in Bitter ExtraBold 15):
+  - All photos → PHPickerViewController (multi-select)
+  - Take photo → camera
+  - Scan document → VNDocumentCameraViewController, saved as a multi-page PDF named "Scan <date>.pdf"
+  - Files → UIDocumentPickerViewController
+- The camera and photos buttons in the toolbar are shortcuts for "Take photo" and "All photos".
+- Attachments appear inside the white body, after the text, as rows:
+  - radius 14, fill #F4F4F2, padding 8×10
+  - 36 pt thumbnail (images) or a file-type tile (e.g. PDF in #B5473A on #F4E1DD)
+  - name (Helvetica SemiBold 13) + size line (Helvetica 13, #777777)
+  - xmark to remove
+- Images:
+  - a size line like "2.1 MB · will send at 640 KB"
+  - tapping the row picks Small / Medium / Large / Actual size (default Medium)
+  - convert HEIC to JPEG on send
+- If the total exceeds the provider limit (25 MB for Gmail, around 20 MB for Outlook and iCloud), show an inline warning under the attachments and keep Send enabled; the server reports the exact error if it fails.
+
+### State 5 — Write with AI (prompt card)
+- Tapping "Write with AI" turns the toolbar into a prompt card above the keyboard (matchedGeometryEffect from the button):
+  - radius 26, card fill, 2 pt primary border, padding 14, gap 10
+  - header: PMIcon.aiwrite 16 + "Write with AI" (Archivo Black 16) + close xmark
+  - a multi-line text field, Bitter Medium 16, auto-growing, max 5 lines, placeholder "Say what you want to write"
+  - tone chips (36 pt capsules, single select): Friendly (default), Formal, Short, Detailed
+  - footer: context note (Bitter SemiBold 12, muted) + a "Write it" button (44 pt primary capsule with PMIcon.sparkle 15)
+  - context note, for replies/forwards: "Uses Priya's email for context". For new mail: "Uses your recipients and subject".
+- Send POST /compose/draft with { prompt, tone, from_account, recipients, subject, thread_message_ids, existing_body } and stream the result.
+
+### State 6 — AI draft in place
+- The keyboard hides. The draft streams straight into the white body, replacing the placeholder (or the existing text if the prompt said to rewrite it).
+- While a draft is "pending", the body gets a 2 pt primary outline (instead of the hairline) and a "Drafted by AI" tag on its top edge:
+  - tag: 26 pt capsule, primary fill, onPrimary, PMIcon.sparkle 13 + Bitter ExtraBold 12, 14 pt from the left, centered on the top border
+- The draft is normal, editable text. Editing it is allowed and doesn't remove the tag.
+- Bar 34 pt above the bottom safe area:
+  - a row of refine chips (36 pt soft capsules): Shorter, Warmer, Formal, Edit prompt. Each re-runs with that instruction in place; Edit prompt reopens the card with the previous prompt.
+  - "Try again" (48 pt outline capsule) + "Use this draft" (48 pt primary capsule, flexible width)
+- "Use this draft" removes the outline and tag and returns to State 2. Closing the prompt card without using a draft restores the body exactly as it was before.
+- The AI never sends. If the user hits Send while the draft is still pending, treat that as accepting it.
+- Errors: if generation fails, show inline in the card ("Couldn't write that. Try again.") and keep the prompt.
+
+### Sending, drafts, undo
+- Build a multipart/alternative message: HTML from the attributed string (inline styles only, no external CSS) plus a plain-text part. Attachments go as standard MIME parts; inline images are cid-referenced.
+- Send: the cover slides down, the toast "Sending… · Undo" shows for 5 s, then the backend sends via the From account's provider. The message only goes to the server after the undo window. On failure: the toast "Didn't send · Open" reopens compose with everything intact.
+- Drafts: autosave locally 2 s after the last change. Sync to the provider's Drafts (Gmail drafts API, Graph drafts, IMAP APPEND to Drafts) every 15 s and on close. Reopening a draft restores fields, body, formatting and attachments.
+- Haptics: .selection when a recipient token is created; .success when sending is confirmed.
+
+### Accessibility
+- Every toolbar and panel button has a label (Format, Attach, Camera, Photos, Write with AI, Bold, …) and the selected trait when active.
+- Dynamic Type scales the app's UI. The email body keeps the size you set (that's the actual email), but the text view supports pinch-to-zoom.
+- VoiceOver announces "Draft written by AI, editable" when a draft lands.
 
 ---
 

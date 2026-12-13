@@ -94,6 +94,9 @@ class GmailClient(Protocol):
     async def rename_label(self, label_id: str, name: str) -> None: ...
     async def delete_label(self, label_id: str) -> None: ...
     async def send(self, raw: bytes, thread_id: str | None) -> str: ...
+    async def create_draft(self, raw: bytes, thread_id: str | None) -> str: ...
+    async def update_draft(self, draft_id: str, raw: bytes, thread_id: str | None) -> str: ...
+    async def delete_draft(self, draft_id: str) -> None: ...
     async def watch(self, topic: str) -> dict[str, Any]: ...
 
 
@@ -279,6 +282,25 @@ class GoogleGmailClient:
             body["threadId"] = thread_id
         return (await self._json("POST", "/messages/send", json=body))["id"]
 
+    @staticmethod
+    def _draft_body(raw: bytes, thread_id: str | None) -> dict[str, Any]:
+        message: dict[str, Any] = {"raw": base64.urlsafe_b64encode(raw).decode()}
+        if thread_id:
+            message["threadId"] = thread_id
+        return {"message": message}
+
+    async def create_draft(self, raw: bytes, thread_id: str | None) -> str:
+        return (await self._json("POST", "/drafts", json=self._draft_body(raw, thread_id)))["id"]
+
+    async def update_draft(self, draft_id: str, raw: bytes, thread_id: str | None) -> str:
+        body = self._draft_body(raw, thread_id) | {"id": draft_id}
+        return (await self._json("PUT", f"/drafts/{draft_id}", json=body))["id"]
+
+    async def delete_draft(self, draft_id: str) -> None:
+        response = await self._request("DELETE", f"/drafts/{draft_id}")
+        if response.status_code >= 400 and response.status_code != 404:
+            raise GmailError(f"delete draft {draft_id}: {response.status_code}")
+
     async def watch(self, topic: str) -> dict[str, Any]:
         # No label filter: archive and delete elsewhere (label removals) must reach us too.
         return await self._json("POST", "/watch", json={"topicName": topic})
@@ -312,6 +334,7 @@ class FakeMailbox:
         self.history: list[dict[str, Any]] = []
         self.history_id = 1000
         self.sent: list[tuple[bytes, str | None]] = []
+        self.drafts: dict[str, tuple[bytes, str | None]] = {}
         self._ids = itertools.count(1)
 
     def _record(self, kind: str, message: FakeMessage, labels: list[str] | None = None) -> None:
@@ -516,6 +539,20 @@ class FakeGmailClient:
     async def send(self, raw: bytes, thread_id: str | None) -> str:
         self.box.sent.append((raw, thread_id))
         return f"sent{len(self.box.sent)}"
+
+    async def create_draft(self, raw: bytes, thread_id: str | None) -> str:
+        draft_id = f"r-{next(self.box._ids)}"  # noqa: SLF001
+        self.box.drafts[draft_id] = (raw, thread_id)
+        return draft_id
+
+    async def update_draft(self, draft_id: str, raw: bytes, thread_id: str | None) -> str:
+        if draft_id not in self.box.drafts:
+            raise GmailError(f"no draft {draft_id}")
+        self.box.drafts[draft_id] = (raw, thread_id)
+        return draft_id
+
+    async def delete_draft(self, draft_id: str) -> None:
+        self.box.drafts.pop(draft_id, None)
 
     async def watch(self, topic: str) -> dict[str, Any]:
         expiration = int((time.time() + 7 * 86400) * 1000)

@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import folder_sync
-from .common import FolderNotFound
+from .common import FolderNotFound, Outgoing
 from .config import Settings
 from .db import sessionmaker
 from .gmail import sync as gmail
@@ -101,13 +101,14 @@ async def message_body(session: AsyncSession, message: Message, account: Account
     return await engine_for(account.provider).message_body(session, message, account, settings)
 
 
-async def send(
-    account: Account,
-    to: list[str],
-    cc: list[str],
-    subject: str,
-    text: str,
-    reply_to: Message | None,
-    settings: Settings,
-) -> str:
-    return await engine_for(account.provider).send(account, to, cc, subject, text, reply_to, settings)
+async def send(account: Account, outgoing: Outgoing, settings: Settings) -> str:
+    return await engine_for(account.provider).send(account, outgoing, settings)
+
+
+async def save_draft(account: Account, outgoing: Outgoing, draft_id: str | None, settings: Settings) -> str:
+    """Writes the draft to the provider's Drafts, replacing `draft_id` if given; returns the new ID."""
+    return await engine_for(account.provider).save_draft(account, outgoing, draft_id, settings)
+
+
+async def delete_draft(account: Account, draft_id: str, settings: Settings) -> None:
+    await engine_for(account.provider).delete_draft(account, draft_id, settings)

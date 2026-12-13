@@ -52,6 +52,8 @@ class Graph(Protocol):
     async def message_body(self, message_id: str) -> dict[str, Any]: ...
     async def inline_attachments(self, message_id: str) -> list[dict[str, Any]]: ...
     async def send_mime(self, raw: bytes) -> None: ...
+    async def create_draft_mime(self, raw: bytes) -> str: ...
+    async def delete_message(self, message_id: str) -> None: ...
 
 
 # MARK: - Graph
@@ -223,6 +225,20 @@ class GraphClient:
         if response.status_code >= 400:
             raise GraphError(f"send: {response.status_code} {response.text[:300]}")
 
+    async def create_draft_mime(self, raw: bytes) -> str:
+        """POST /messages with a MIME body files it in Drafts."""
+        response = await self._request(
+            "POST", "/messages", content=base64.b64encode(raw), headers={"Content-Type": "text/plain"}
+        )
+        if response.status_code >= 400:
+            raise GraphError(f"draft: {response.status_code} {response.text[:300]}")
+        return response.json()["id"]
+
+    async def delete_message(self, message_id: str) -> None:
+        response = await self._request("DELETE", f"/messages/{message_id}")
+        if response.status_code >= 400 and response.status_code != 404:
+            raise GraphError(f"delete {message_id}: {response.status_code}")
+
 
 # MARK: - Fake
 
@@ -268,6 +284,7 @@ class FakeOutlookBox:
         self.log: list[tuple[int, str]] = []
         self.seq = 0
         self.sent: list[bytes] = []
+        self.drafts: dict[str, bytes] = {}
         self._ids = itertools.count(1)
         for name, display in WELL_KNOWN.items():
             self.well_known[name] = self.add_folder(display, None)
@@ -489,3 +506,12 @@ class FakeGraphClient:
 
     async def send_mime(self, raw: bytes) -> None:
         self.box.sent.append(raw)
+
+    async def create_draft_mime(self, raw: bytes) -> str:
+        draft_id = f"draft-{next(self.box._ids)}"  # noqa: SLF001
+        self.box.drafts[draft_id] = raw
+        return draft_id
+
+    async def delete_message(self, message_id: str) -> None:
+        self.box.drafts.pop(message_id, None)
+        self.box.messages.pop(message_id, None)

@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import crypto
 from .common import (
+    Outgoing,
     ARCHIVE,
     FOLDER_ROLE_ORDER,
     ROLE_NAMES,
@@ -486,15 +487,20 @@ async def message_body(session: AsyncSession, message: Message, account: Account
     return body
 
 
-async def send(
-    account: Account,
-    to: list[str],
-    cc: list[str],
-    subject: str,
-    text: str,
-    reply_to: Message | None,
-    settings: Settings,
-) -> str:
-    mime = build_mime(account, to, cc, subject, text, reply_to)
+async def send(account: Account, outgoing: Outgoing, settings: Settings) -> str:
+    mime = build_mime(account, outgoing)
     await open_mailbox(account, settings).send(mime)
     return str(mime["Message-ID"])
+
+
+async def save_draft(account: Account, outgoing: Outgoing, draft_id: str | None, settings: Settings) -> str:
+    """Outlook and iCloud can't edit a draft's MIME in place: file the new copy, then drop the old one."""
+    mailbox = open_mailbox(account, settings)
+    new_id = await mailbox.save_draft(build_mime(account, outgoing))
+    if draft_id and draft_id != new_id:
+        await mailbox.delete_draft(draft_id)
+    return new_id
+
+
+async def delete_draft(account: Account, draft_id: str, settings: Settings) -> None:
+    await open_mailbox(account, settings).delete_draft(draft_id)

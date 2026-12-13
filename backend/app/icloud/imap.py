@@ -298,6 +298,8 @@ class FakeImapServer:
         self.delimiter = "/"
         self.mailboxes: dict[str, FakeMailboxState] = {}
         self.sent: list[bytes] = []
+        # SMTP envelope recipients of each sent message (Bcc shows only here).
+        self.envelopes: list[list[str]] = []
         self._validity = itertools.count(1000)
         for name, special in (
             ("INBOX", None), ("Sent Messages", "\\Sent"), ("Drafts", "\\Drafts"), ("Archive", "\\Archive"),

@@ -7,6 +7,7 @@ are the mailbox names, base64url-encoded so they can sit in a URL path.
 
 import asyncio
 import base64
+import copy
 import json
 import logging
 import time
@@ -368,17 +369,26 @@ class ICloudMailbox:
         return parse.body(await self._run(work))
 
     async def send(self, mime: EmailMessage) -> None:
-        # SMTP and IMAP APPEND both want CRLF line endings.
+        # SMTP and IMAP APPEND both want CRLF line endings. Bcc goes on the envelope only; the Sent copy
+        # keeps the header, as Apple Mail's does.
         raw = mime.as_bytes(policy=SMTP)
-        recipients = [address for _, address in getaddresses(mime.get_all("To", []) + mime.get_all("Cc", [])) if address]
+        headers = mime.get_all("To", []) + mime.get_all("Cc", []) + mime.get_all("Bcc", [])
+        recipients = [address for _, address in getaddresses(headers) if address]
+        if mime["Bcc"] is not None:
+            envelope = copy.copy(mime)
+            del envelope["Bcc"]
+            outgoing_raw = envelope.as_bytes(policy=SMTP)
+        else:
+            outgoing_raw = raw
         password = await self._password()
         if self.fake:
             server = FakeImapServer.get(self.email)
-            server.sent.append(raw)
+            server.sent.append(outgoing_raw)
+            server.envelopes.append(recipients)
         else:
             settings = self.settings
             await asyncio.to_thread(
-                send_smtp, settings.icloud_smtp_host, settings.icloud_smtp_port, self.login, password, raw,
+                send_smtp, settings.icloud_smtp_host, settings.icloud_smtp_port, self.login, password, outgoing_raw,
                 self.email, recipients,
             )
         # iCloud's SMTP doesn't file a copy in Sent; Apple Mail appends one itself, so we do too.
@@ -388,3 +398,39 @@ class ICloudMailbox:
                 await self._run(lambda conn: conn.append(sent, raw, True))
             except Exception:  # noqa: BLE001 - it went out; the Sent copy is a nicety
                 log.warning("couldn't file the sent copy in iCloud")
+
+    async def save_draft(self, mime: EmailMessage) -> str:
+        """IMAP APPEND to Drafts, flagged \\Draft. The Message-ID is the draft's ID."""
+        drafts = (await self._role_names()).get("drafts")
+        if not drafts:
+            raise ImapError("This iCloud account has no Drafts mailbox")
+        raw = mime.as_bytes(policy=SMTP)
+        message_id = str(mime["Message-ID"])
+
+        def work(conn: ImapConnection) -> None:
+            conn.append(drafts, raw, True)
+            conn.select(drafts, readonly=False)
+            uids = conn.search(["HEADER", "Message-ID", message_id])
+            if uids:
+                conn.set_flags(uids, ["\\Draft"], True)
+
+        await self._run(work)
+        return message_id
+
+    async def delete_draft(self, draft_id: str) -> None:
+        roles = await self._role_names()
+        drafts, trash = roles.get("drafts"), roles.get("trash")
+        if not drafts:
+            return
+
+        def work(conn: ImapConnection) -> None:
+            conn.select(drafts, readonly=False)
+            uids = conn.search(["HEADER", "Message-ID", draft_id])
+            if not uids:
+                return
+            if trash:
+                conn.move(uids, trash)
+            else:
+                conn.set_flags(uids, ["\\Deleted"], True)
+
+        await self._run(work)

@@ -118,6 +118,9 @@ struct Mail: Identifiable, Hashable {
     var isInInbox = true
     /// First recipient's initials, for rows in Sent and Drafts, which show who it went to.
     var toInitials = "?"
+    /// Everyone it went to, for Reply all (live mail only).
+    var toList: [AddressDTO] = []
+    var ccList: [AddressDTO] = []
 
     /// "Priya" for people; the full name for companies ("Card Services").
     var replyName: String {

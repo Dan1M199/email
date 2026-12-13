@@ -292,7 +292,9 @@ struct ToastHost: View {
             if let item = toasts.current {
                 Group {
                     if item.hasUndo {
-                        Toast(message: LocalizedStringKey(item.message), kind: item.kind) { toasts.performUndo() }
+                        Toast(message: LocalizedStringKey(item.message), kind: item.kind, actionTitle: LocalizedStringKey(item.actionTitle)) {
+                            toasts.performUndo()
+                        }
                     } else {
                         Toast(message: LocalizedStringKey(item.message), kind: item.kind, actionTitle: nil)
                     }

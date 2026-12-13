@@ -209,3 +209,9 @@ class OutlookMailbox:
     async def send(self, mime: EmailMessage) -> None:
         await self.graph.send_mime(bytes(mime))
 
+    async def save_draft(self, mime: EmailMessage) -> str:
+        return await self.graph.create_draft_mime(bytes(mime))
+
+    async def delete_draft(self, draft_id: str) -> None:
+        await self.graph.delete_message(draft_id)
+

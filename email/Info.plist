@@ -10,6 +10,12 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo or scan a document to attach to an email.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Suggests people from your contacts when you address an email.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Shows your recent photos so you can attach them to an email.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connects to your mail server on this network during development.</string>
 </dict>

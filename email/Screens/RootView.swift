@@ -63,11 +63,8 @@ struct RootView: View {
         .sheet(isPresented: requestBinding(\.snoozeRequest)) {
             SnoozeSheet().dsSheetPresentation()
         }
-        .sheet(isPresented: $router.showCompose) {
+        .fullScreenCover(isPresented: $router.showCompose) {
             ComposeView()
-                .presentationDetents([.large])
-                .presentationCornerRadius(DS.Radius.r36)
-                .presentationBackground(DS.Color.bg)
         }
         .fullScreenCover(isPresented: $router.showDrop) {
             MorningDropView()
@@ -142,7 +139,11 @@ struct RootView: View {
                     selection: tabBinding,
                     activeFilterCount: store.filter.activeCount,
                     onFilter: { router.showFilter = true },
-                    onCompose: { router.showCompose = true },
+                    onCompose: {
+                        // A draft left open (the app quit mid-message) comes back as it was (C7).
+                        if !router.composeDraft.hasContent, let open = ComposeDraftStore.openDraft() { router.composeDraft = open }
+                        router.showCompose = true
+                    },
                     isMinimized: router.barMinimized,
                     filterConfirmed: router.filterConfirmed,
                     filterLanded: router.filterLanded,

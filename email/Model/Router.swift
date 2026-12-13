@@ -134,20 +134,6 @@ enum SwitcherPage: Hashable {
     case folders(MailboxScope)
 }
 
-struct ComposeDraft: Equatable {
-    /// The sending account (`ConnectedAccount.id`); empty until Compose picks one.
-    var from = ""
-    var to = ""
-    var subject = ""
-    var body = ""
-    /// The message this replies to (threading: In-Reply-To, References, Gmail thread).
-    var replyToID: String?
-
-    var hasContent: Bool {
-        !(to + subject + body).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-}
-
 /// One Undo for the whole app (C11, C15). Holds the last action's inverse, drives the toast, and
 /// runs the action's `commit` (the server call, from M3) only once the undo window closes.
 /// One toast at a time: a new one ends the previous window and its action stays done.
@@ -159,6 +145,8 @@ final class UndoCenter {
         let message: String
         let hasUndo: Bool
         var kind = Kind.success
+        /// The toast's action word: "Undo", or "Open" for a send that didn't go out (C7).
+        var actionTitle = "Undo"
     }
 
     /// 5 s for single actions, 10 s for bulk actions (C11).
@@ -189,13 +177,22 @@ final class UndoCenter {
         show(message, kind: .error, duration: Self.single, commit: nil, undo: nil)
     }
 
-    private func show(_ message: String, kind: Item.Kind, duration: Duration, commit: (() -> Void)?, undo: (() -> Void)?) {
+    /// A toast whose action isn't Undo ("Didn't send · Open").
+    func show(_ message: String, actionTitle: String, kind: Item.Kind = .success, action: @escaping () -> Void) {
+        if kind == .error { errorCount += 1 }
+        show(message, kind: kind, duration: Self.single, commit: nil, undo: action, actionTitle: actionTitle)
+    }
+
+    private func show(
+        _ message: String, kind: Item.Kind, duration: Duration, commit: (() -> Void)?, undo: (() -> Void)?,
+        actionTitle: String = "Undo"
+    ) {
         finishWindow()
         undoAction = undo
         commitAction = commit
-        let item = Item(message: message, hasUndo: undo != nil, kind: kind)
+        let item = Item(message: message, hasUndo: undo != nil, kind: kind, actionTitle: actionTitle)
         current = item
-        AccessibilityNotification.Announcement(undo == nil ? message : "\(message). Undo available.").post()
+        AccessibilityNotification.Announcement(undo == nil ? message : "\(message). \(actionTitle) available.").post()
         dismissTask = Task { [weak self] in
             try? await Task.sleep(for: duration)
             guard !Task.isCancelled, self?.current?.id == item.id else { return }

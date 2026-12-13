@@ -4,6 +4,7 @@ token getter that refreshes OAuth access tokens through the vault."""
 import asyncio
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
@@ -150,23 +151,70 @@ def token_getter(
 # MARK: - Outgoing mail
 
 
-def build_mime(
-    account: "Account",
-    to: list[str],
-    cc: list[str],
-    subject: str,
-    text: str,
-    reply_to: "Message | None",
-) -> EmailMessage:
+# Attachments a provider takes in one message (bytes of the files, before MIME's base64 growth).
+# Gmail allows 25 MB; Outlook.com and iCloud about 20 MB.
+ATTACHMENT_LIMITS = {"gmail": 25 * 1024 * 1024, "outlook": 20 * 1024 * 1024, "icloud": 20 * 1024 * 1024}
+
+
+@dataclass
+class Attachment:
+    filename: str
+    content_type: str
+    data: bytes
+    # Set for an image shown in the HTML body (`<img src="cid:...">`); it goes in multipart/related.
+    content_id: str | None = None
+
+
+@dataclass
+class Outgoing:
+    """One message as Compose wrote it (C7): plain text plus the HTML of the formatted body, and files."""
+
+    to: list[str]
+    subject: str
+    text: str
+    cc: list[str] = field(default_factory=list)
+    bcc: list[str] = field(default_factory=list)
+    html: str | None = None
+    attachments: list[Attachment] = field(default_factory=list)
+    reply_to: "Message | None" = None
+
+
+def build_mime(account: "Account", outgoing: Outgoing, *, include_bcc: bool = True) -> EmailMessage:
+    """multipart/mixed( multipart/alternative( text, multipart/related( html, inline images ) ), files ).
+    Parts collapse when empty: text only is a single text/plain part. `include_bcc` False leaves the Bcc
+    header out (SMTP takes Bcc as envelope recipients only)."""
     mime = EmailMessage()
     mime["From"] = formataddr(("", account.email))
-    mime["To"] = ", ".join(to)
-    if cc:
-        mime["Cc"] = ", ".join(cc)
-    mime["Subject"] = subject
+    if outgoing.to:
+        mime["To"] = ", ".join(outgoing.to)
+    if outgoing.cc:
+        mime["Cc"] = ", ".join(outgoing.cc)
+    if outgoing.bcc and include_bcc:
+        mime["Bcc"] = ", ".join(outgoing.bcc)
+    mime["Subject"] = outgoing.subject
     mime["Message-ID"] = make_msgid(domain=account.email.split("@")[-1])
+    reply_to = outgoing.reply_to
     if reply_to is not None and reply_to.rfc_message_id:
         mime["In-Reply-To"] = reply_to.rfc_message_id
         mime["References"] = " ".join(filter(None, [reply_to.references, reply_to.rfc_message_id]))
-    mime.set_content(text)
+    mime.set_content(outgoing.text)
+    if outgoing.html:
+        mime.add_alternative(outgoing.html, subtype="html")
+        html_part = mime.get_payload()[-1]
+        for item in outgoing.attachments:
+            if item.content_id:
+                maintype, _, subtype = item.content_type.partition("/")
+                html_part.add_related(
+                    item.data, maintype=maintype, subtype=subtype or "octet-stream",
+                    cid=f"<{item.content_id}>", filename=item.filename, disposition="inline",
+                )
+    for item in outgoing.attachments:
+        if item.content_id and outgoing.html:
+            continue
+        maintype, _, subtype = item.content_type.partition("/")
+        mime.add_attachment(item.data, maintype=maintype or "application", subtype=subtype or "octet-stream", filename=item.filename)
     return mime
+
+
+def attachment_bytes(outgoing: Outgoing) -> int:
+    return sum(len(item.data) for item in outgoing.attachments)

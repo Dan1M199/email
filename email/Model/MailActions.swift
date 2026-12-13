@@ -309,41 +309,59 @@ struct MailActions {
         router.openMessage(mail.id, in: context, prefill: "")
     }
 
-    /// Opens the compose sheet as a reply to `mail`, optionally starting with `body` (a suggested reply).
-    /// Never overwrites a draft in progress.
+    /// Opens Compose as a reply to `mail` (C7), optionally starting with `body` (a suggested reply).
+    /// A draft in progress is saved to Drafts first, so nothing is lost.
     func replyInCompose(to mail: Mail, body: String = "") {
-        guard !router.composeDraft.hasContent else {
-            router.showCompose = true
-            undo.show("Finish or clear your draft first")
-            return
-        }
-        let subject = mail.subject.lowercased().hasPrefix("re:") ? mail.subject : "Re: \(mail.subject)"
-        router.composeDraft = ComposeDraft(
-            from: mail.accountID,
-            to: mail.fromEmail,
-            subject: subject,
-            body: body,
-            replyToID: mail.id
-        )
-        router.showCompose = true
+        openCompose(Self.replyDraft(to: mail, all: false, body: body, store: store))
     }
 
-    /// Opens Compose prefilled with the forwarded message. Never overwrites a draft in progress.
+    /// Reply all: everyone on the original except you; Cc'd people open the Cc row (C7).
+    func replyAll(to mail: Mail) {
+        openCompose(Self.replyDraft(to: mail, all: true, body: "", store: store))
+    }
+
+    /// Opens Compose with the original as a collapsed forwarded message.
     func forward(_ mail: Mail) {
-        guard !router.composeDraft.hasContent else {
-            router.showCompose = true
-            undo.show("Finish or clear your draft first")
-            return
+        var draft = ComposeDraft()
+        draft.mode = .forward
+        draft.from = mail.accountID
+        draft.subject = mail.subject.lowercased().hasPrefix("fwd:") ? mail.subject : "Fwd: \(mail.subject)"
+        draft.replyToID = mail.id
+        openCompose(draft)
+    }
+
+    static func replyDraft(to mail: Mail, all: Bool, body: String, store: MailStore) -> ComposeDraft {
+        var draft = ComposeDraft()
+        draft.mode = all ? .replyAll : .reply
+        draft.from = mail.accountID
+        draft.subject = mail.subject.lowercased().hasPrefix("re:") ? mail.subject : "Re: \(mail.subject)"
+        draft.replyToID = mail.id
+        draft.toList = [Recipient(name: mail.fromName == mail.fromEmail ? "" : mail.fromName, email: mail.fromEmail)]
+        if all {
+            let own = Set(store.connectedAccounts.map { $0.email.lowercased() } + [mail.fromEmail.lowercased()])
+            var seen = own
+            func keep(_ list: [AddressDTO]) -> [Recipient] {
+                list.compactMap { address in
+                    let key = address.email.lowercased()
+                    guard !seen.contains(key) else { return nil }
+                    seen.insert(key)
+                    return Recipient(name: address.name, email: address.email)
+                }
+            }
+            draft.toList += keep(mail.toList)
+            draft.ccList = keep(mail.ccList)
+            draft.showsCcBcc = !draft.ccList.isEmpty
         }
-        // Live mail has its text once the body has been opened; until then the snippet stands in.
-        let text = mail.body.isEmpty ? [mail.snippet] : mail.body
-        let quoted = ["", "", "---------- Forwarded message ----------", "From: \(mail.fromName) <\(mail.fromEmail)>", "Subject: \(mail.subject)", ""] + text
-        router.composeDraft = ComposeDraft(
-            from: mail.accountID,
-            to: "",
-            subject: "Fwd: \(mail.subject)",
-            body: quoted.joined(separator: "\n")
-        )
+        if !body.isEmpty {
+            draft.bodyArchive = ComposeText.archive(ComposeText.plain(body))
+            draft.plainText = body
+        }
+        return draft
+    }
+
+    private func openCompose(_ draft: ComposeDraft) {
+        if router.composeDraft.hasContent { ComposeDraftStore.save(router.composeDraft) }
+        router.composeDraft = draft
         router.showCompose = true
     }
 

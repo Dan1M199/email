@@ -9,9 +9,30 @@ from fastapi import APIRouter, HTTPException, Query, Response, status
 from sqlalchemy import select
 
 from .. import providers
-from ..common import FOLDER_ROLE_ORDER, PROVIDER_NAMES, FolderNotFound, ProviderError, ReauthRequired
+from ..common import (
+    ATTACHMENT_LIMITS,
+    FOLDER_ROLE_ORDER,
+    PROVIDER_NAMES,
+    Attachment,
+    FolderNotFound,
+    Outgoing,
+    ProviderError,
+    ReauthRequired,
+    attachment_bytes,
+)
 from ..models import Account, Message
-from ..schemas import AccountOut, ActionIn, ActionOut, BodyOut, FolderPageOut, MessageOut, SendIn, SendOut, SyncOut
+from ..schemas import (
+    AccountOut,
+    ActionIn,
+    ActionOut,
+    BodyOut,
+    DraftIn,
+    FolderPageOut,
+    MessageOut,
+    SendIn,
+    SendOut,
+    SyncOut,
+)
 from ..security import AppSettings, CurrentUser, DBSession
 
 log = logging.getLogger(__name__)
@@ -190,11 +211,40 @@ async def send(body: SendIn, user: CurrentUser, session: DBSession, settings: Ap
     if account is None or account.user_id != user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such account")
     reply_to = (await _message(session, user, body.reply_to_id))[0] if body.reply_to_id else None
+    outgoing = outgoing_from(body, reply_to)
     try:
-        sent_id = await providers.send(account, body.to, body.cc, body.subject, body.body, reply_to, settings)
+        sent_id = await providers.send(account, outgoing, settings)
     except ReauthRequired as error:
         raise HTTPException(status.HTTP_409_CONFLICT, "needs_reauth") from error
     except (ProviderError, httpx.HTTPError) as error:
         log.warning("send failed: %s", error)
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"{PROVIDER_NAMES[account.provider]} didn't send it") from error
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, send_failure(account.provider, outgoing, error)) from error
+    if body.draft_id:
+        try:
+            await providers.delete_draft(account, body.draft_id, settings)
+        except Exception as error:  # noqa: BLE001 - it went out; a leftover draft is the lesser problem
+            log.warning("couldn't remove the sent draft: %s", error)
     return SendOut(id=sent_id)
+
+
+def outgoing_from(body: SendIn | DraftIn, reply_to: Message | None) -> Outgoing:
+    try:
+        attachments = [
+            Attachment(item.filename, item.content_type, base64.b64decode(item.data, validate=True), item.content_id)
+            for item in body.attachments
+        ]
+    except ValueError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "An attachment isn't valid base64") from error
+    return Outgoing(
+        to=body.to, cc=body.cc, bcc=body.bcc, subject=body.subject, text=body.body, html=body.html,
+        attachments=attachments, reply_to=reply_to,
+    )
+
+
+def send_failure(provider: str, outgoing: Outgoing, error: Exception) -> str:
+    """The toast's words: name the size limit when the attachments are over it, else the provider."""
+    name = PROVIDER_NAMES[provider]
+    limit = ATTACHMENT_LIMITS[provider]
+    if attachment_bytes(outgoing) > limit:
+        return f"{name} takes up to {limit // (1024 * 1024)} MB of attachments"
+    return f"{name} didn't send it"

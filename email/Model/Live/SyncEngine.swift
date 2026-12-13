@@ -541,7 +541,9 @@ final class SyncEngine {
             cc: dto.cc.isEmpty ? nil : recipientsLine(dto.cc),
             snoozedUntil: dto.snoozedUntil,
             isInInbox: dto.inInbox ?? true,
-            toInitials: dto.to.first.map { initials($0.name.isEmpty ? $0.email : $0.name) } ?? "?"
+            toInitials: dto.to.first.map { initials($0.name.isEmpty ? $0.email : $0.name) } ?? "?",
+            toList: dto.to,
+            ccList: dto.cc
         )
     }
 

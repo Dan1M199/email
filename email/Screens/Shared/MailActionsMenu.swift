@@ -35,6 +35,7 @@ struct MailActionsMenu: View {
             Button {
                 if let onReply { onReply() } else { actions.reply(to: mail, in: context) }
             } label: { Label("Reply", pm: .reply) }
+            Button { actions.replyAll(to: mail) } label: { Label("Reply all", pm: .replyall) }
             Button { actions.forward(mail) } label: { Label("Forward", pm: .forward) }
         }
         ControlGroup {

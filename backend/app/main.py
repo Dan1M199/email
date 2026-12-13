@@ -9,7 +9,7 @@ from .config import get_settings
 from .gmail.client import FakeGmailClient
 from .icloud.imap import FakeImapServer
 from .outlook.graph import FakeGraphClient
-from .routes import accounts, auth, messages
+from .routes import accounts, auth, compose, messages
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -17,6 +17,7 @@ app = FastAPI(title="Paper Mail backend", version="0.4.0")
 app.include_router(auth.router)
 app.include_router(accounts.router)
 app.include_router(messages.router)
+app.include_router(compose.router)
 
 
 @app.get("/health")

@@ -8,6 +8,18 @@ struct ContentView: View {
 
     var body: some View {
         Group {
+            #if DEBUG
+            // Screenshots and UI checks: launch with `-previewData YES` to run on the bundled preview mail.
+            if UserDefaults.standard.bool(forKey: "previewData") {
+                RootView()
+            } else if session.isSignedIn {
+                LiveApp()
+                    .id(session.serverURL)
+            } else {
+                SignInView()
+                    .transition(.opacity)
+            }
+            #else
             if session.isSignedIn {
                 LiveApp()
                     .id(session.serverURL)
@@ -15,6 +27,7 @@ struct ContentView: View {
                 SignInView()
                     .transition(.opacity)
             }
+            #endif
         }
         .animation(DS.Motion.quick, value: session.isSignedIn)
         #if DEBUG
