@@ -1084,10 +1084,11 @@ Stop after each milestone for Dan to review on a real iPhone in both themes.
   1. Apple Developer portal → Identifiers: explicit App IDs `com.emaildan.dan`, `com.emaildan.dan.PaperMailNotificationService` and `com.emaildan.dan.PaperMailNotificationContent`.
   2. Create the App Group `group.com.emaildan.dan` and assign it to all three. Turn on Keychain Sharing for all three.
   3. Turn on Push Notifications for the app, and Communication Notifications and Time Sensitive Notifications for the app and the service extension. Regenerate profiles (or let Xcode's automatic signing do it).
-  4. Keys → create an APNs key (.p8). Note the Key ID and Team ID. It downloads once; never commit it or put it in the app.
-  5. Backend host: mount the .p8 read-only in the **worker** at `/run/secrets/paper-mail-apns.p8` (mode 0400). Set `APPLE_BUNDLE_ID`, `APNS_KEY_FILE`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_REGULAR_SOUND=default` and `APNS_PRIORITY_SOUND=default`.
-  6. `pip install -r requirements.txt`, `alembic upgrade head`, restart the API and worker. Allow outbound HTTPS to `api.push.apple.com` and `api.sandbox.push.apple.com`.
-  7. Check on a real iPhone: the three lock-screen alerts, both long-press previews, and an action from the lock screen.
+  4. In Xcode, set the project build setting `PM_ENTITLEMENTS_VARIANT` to empty (it is `-personal` now). That switches the app and service extension from `PushConfig/*-personal.entitlements`, which leave out Push, Communication and Time Sensitive for the free personal team, to the full entitlement files.
+  5. Keys → create an APNs key (.p8). Note the Key ID and Team ID. It downloads once; never commit it or put it in the app.
+  6. Backend host: mount the .p8 read-only in the **worker** at `/run/secrets/paper-mail-apns.p8` (mode 0400). Set `APPLE_BUNDLE_ID`, `APNS_KEY_FILE`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_REGULAR_SOUND=default` and `APNS_PRIORITY_SOUND=default`.
+  7. `pip install -r requirements.txt`, `alembic upgrade head`, restart the API and worker. Allow outbound HTTPS to `api.push.apple.com` and `api.sandbox.push.apple.com`.
+  8. Check on a real iPhone: the three lock-screen alerts, both long-press previews, and an action from the lock screen.
 
 ## D4. Build status (updated Dec 10, 2026)
 
