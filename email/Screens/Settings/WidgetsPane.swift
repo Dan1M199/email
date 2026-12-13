@@ -9,6 +9,7 @@ struct WidgetsPane: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var gallery: GalleryTarget?
     @State private var page: Int? = 0
+    @Environment(\.dynamicTypeSize) private var type
     @State private var pageHeight = WidgetCard<EmptyView>.height
 
     var body: some View {
@@ -34,6 +35,7 @@ struct WidgetsPane: View {
         .frame(maxWidth: .infinity)
         .animation(DS.Motion.standard, value: layout)
         .animation(DS.Motion.standard, value: showShelf)
+        .onChange(of: type) { pageHeight = WidgetCard<EmptyView>.height }
         .onChange(of: layout) {
             pageHeight = WidgetCard<EmptyView>.height
             if (page ?? 0) >= layout.pages.count { page = layout.pages.count - 1 }
@@ -85,7 +87,7 @@ struct WidgetsPane: View {
             case let .wide(widget):
                 slot(widget, page: index, slot: 0, shape: .wide, fill: .card)
             case let .squares(first, second):
-                HStack(spacing: DS.Space.inner) {
+                WidgetPair {
                     slot(first, page: index, slot: 0, shape: .square, fill: .primary)
                     slot(second, page: index, slot: 1, shape: .square, fill: .card)
                 }
@@ -101,7 +103,8 @@ struct WidgetsPane: View {
         Button {
             gallery = .replace(page: page, slot: slot, shape: shape)
         } label: {
-            ShelfWidgetView(widget: widget, slot: shape, fill: fill, height: pageHeight)
+            ShelfWidgetView(widget: widget, slot: shape, fill: fill,
+                            height: type.isAccessibilitySize && shape == .square ? WidgetCard<EmptyView>.height : pageHeight)
                 .allowsHitTesting(false)
                 .contentShape(.ds(DS.Radius.r30))
         }
@@ -247,6 +250,7 @@ private struct WidgetGallery: View {
     let layout: ShelfLayout
     let onPick: (ShelfWidget, ShelfSlotShape) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var type
     @AppStorage(Prefs.seenWidgets) private var seenWidgets = ""
     /// What was new when the sheet opened: the dots stay for this visit, then they're gone.
     @State private var newOnOpen: Set<ShelfWidget>?
@@ -282,11 +286,11 @@ private struct WidgetGallery: View {
             VStack(spacing: DS.Space.section) {
                 ForEach(wides) { tile($0, shape: .wide, fill: .card) }
                 ForEach(Array(stride(from: 0, to: squares.count, by: 2)), id: \.self) { index in
-                    HStack(alignment: .top, spacing: DS.Space.inner) {
+                    WidgetPair {
                         tile(squares[index], shape: .square, fill: squareFill(0))
                         if index + 1 < squares.count {
                             tile(squares[index + 1], shape: .square, fill: squareFill(1))
-                        } else {
+                        } else if !type.isAccessibilitySize {
                             Color.clear.frame(maxWidth: .infinity)
                         }
                     }

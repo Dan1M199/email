@@ -126,6 +126,8 @@ private struct ComposeScreen: View {
     private var animation: Animation { DS.Compose.animation(reduceMotion: reduceMotion) }
 
     var body: some View {
+        let suggestions = model.fieldsExpanded ? suggestionField.map { model.suggestions(for: $0) } ?? [] : []
+        let showsSuggestions = !suggestions.isEmpty
         VStack(spacing: DS.Compose.blockGap) {
             header
             if model.fieldsExpanded {
@@ -140,30 +142,30 @@ private struct ComposeScreen: View {
             ComposeBody(model: model)
                 .layoutPriority(1)
                 .opacity(showsSuggestions ? 0 : 1)
-                .allowsHitTesting(!showsSuggestions)
+                .allowsHitTesting(!showsSuggestions && model.ai != .streaming)
                 .accessibilityHidden(showsSuggestions)
                 .overlay(alignment: .top) {
                     if showsSuggestions, let field = suggestionField {
-                        ComposeSuggestions(model: model, field: field)
+                        ComposeSuggestions(model: model, field: field, items: suggestions)
                             .transition(.opacity)
                     }
                 }
             if model.ai == .pending || model.ai == .streaming {
                 AIDraftBar(model: model)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
         .padding(.horizontal, DS.Compose.side)
         .padding(.top, DS.Compose.headerTop)
-        // The email keeps a gap above the toolbar; the AI bar sits 34 pt above the home indicator.
+        // Leave room for the draft controls above the home indicator.
         .padding(.bottom, model.ai == .pending || model.ai == .streaming ? DS.Compose.aiBarBottom : DS.Compose.blockGap)
         .background(DS.Color.bg.ignoresSafeArea())
-        .safeAreaInset(edge: .bottom, spacing: DS.Compose.blockGap) {
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             if model.ai == .prompt {
                 AIPromptCard(model: model, focus: $focus)
                     .padding(.horizontal, DS.Compose.side)
                     .padding(.bottom, DS.Compose.blockGap)
-                    .transition(.asymmetric(
+                    .transition(reduceMotion ? .opacity : .asymmetric(
                         insertion: .scale(scale: 0.4, anchor: .bottomTrailing).combined(with: .opacity),
                         removal: .opacity
                     ))
@@ -190,22 +192,21 @@ private struct ComposeScreen: View {
             await model.loadSuggestions()
         }
         .task {
+            await model.loadQuoted(store: store)
+        }
+        .task {
             model.editor.setToolbar(ComposeToolbar(model: model))
             model.editor.setFooter(ComposeBodyFooter(model: model))
             model.startProviderSync()
-            await model.loadQuoted(store: store)
-            // New mail starts in To; replies and forwards in the body (C7 focus order).
-            try? await Task.sleep(for: .milliseconds(350))
+            // Focus as soon as the editor is mounted, independently of the quoted email download.
+            await Task.yield()
+            guard !Task.isCancelled, !model.editor.isFocused, model.activeField == nil, focus == nil else { return }
             if model.draft.mode == .new && model.draft.toList.isEmpty {
                 model.activeField = .to
             } else {
                 model.editor.focus(atUserEnd: model.draft.mode != .new || model.editor.userText.isEmpty)
             }
         }
-    }
-
-    private var showsSuggestions: Bool {
-        model.fieldsExpanded && suggestionField.map { !model.suggestions(for: $0).isEmpty } == true
     }
 
     private var suggestionField: ComposeModel.Field? {
@@ -216,7 +217,7 @@ private struct ComposeScreen: View {
     // MARK: Header
 
     private var header: some View {
-        HStack {
+        HStack(spacing: DS.Space.s8) {
             Button(action: onClose) {
                 Image(systemName: "xmark")
                     .font(.system(size: DS.Icon.label, weight: .bold))
@@ -228,19 +229,24 @@ private struct ComposeScreen: View {
             .buttonStyle(PressableStyle())
             .accessibilityLabel("Close")
             .accessibilityHint("Saves to Drafts")
-            Spacer()
+            .frame(maxWidth: .infinity, alignment: .leading)
             Text(model.title)
                 .textStyle(DS.Compose.title)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+                .layoutPriority(1)
                 .foregroundStyle(DS.Color.ink)
                 .accessibilityAddTraits(.isHeader)
-            Spacer()
             sendButton
+                .fixedSize()
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .frame(height: DS.Compose.sendHeight)
+        .frame(minHeight: DS.Compose.sendHeight)
     }
 
     private var sendButton: some View {
-        let enabled = model.canSend
+        let busy = model.ai == .streaming || model.recentPhotos.isLoading
+        let enabled = !busy && model.canSend
         return Button(action: onSend) {
             HStack(spacing: DS.Space.s4) {
                 PMIconView(.send, size: DS.Compose.sendIcon)
@@ -248,11 +254,13 @@ private struct ComposeScreen: View {
             }
             .foregroundStyle(enabled ? DS.Color.onPrimary : DS.Color.muted)
             .padding(.horizontal, DS.Compose.sendPadH)
-            .frame(height: DS.Compose.sendHeight)
+            .frame(minHeight: DS.Compose.sendHeight)
             .background(enabled ? DS.Color.primary : DS.Color.sunken, in: Capsule())
         }
         .buttonStyle(PressableStyle())
+        .disabled(busy)
         .accessibilityLabel("Send")
+        .accessibilityValue(model.recentPhotos.isLoading ? "Attaching photo" : "")
         .accessibilityHint(enabled ? "" : "Add a recipient and a message first")
         .animation(animation, value: enabled)
     }
@@ -263,6 +271,7 @@ private struct ComposeScreen: View {
 private struct ComposeBody: View {
     let model: ComposeModel
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var pending: Bool { model.ai == .pending || model.ai == .streaming }
 
     var body: some View {
@@ -280,7 +289,7 @@ private struct ComposeBody: View {
                         // Centered on the top border (C7).
                         .offset(y: -DS.Compose.aiTagHeight / 2)
                         .padding(.leading, DS.Compose.aiTagLeading)
-                        .transition(.scale.combined(with: .opacity))
+                        .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
                 }
             }
             .frame(maxHeight: .infinity)
@@ -310,6 +319,7 @@ extension ComposeModel {
         if text.isEmpty, let sync = store.sync, let body = try? await sync.body(for: id) {
             text = body.text ?? body.html.map(Self.stripHTML) ?? ""
         }
+        guard !Task.isCancelled else { return }
         if text.isEmpty { text = mail.snippet }
         let date = mail.receivedAt.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
         let header = draft.mode == .forward

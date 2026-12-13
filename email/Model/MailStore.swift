@@ -144,9 +144,11 @@ final class MailStore {
 
     /// Applies a server delta. Keeps any body text already downloaded.
     func applyServer(upserts: [Mail], removed: Set<String>, liveAccountIDs: Set<String>) {
-        mails.removeAll { mail in
-            removed.contains(mail.id) || !liveAccountIDs.contains(mail.accountID)
+        // An unchanged poll should neither invalidate every visible row nor build an index.
+        if !removed.isEmpty || mails.contains(where: { !liveAccountIDs.contains($0.accountID) }) {
+            mails.removeAll { removed.contains($0.id) || !liveAccountIDs.contains($0.accountID) }
         }
+        guard !upserts.isEmpty else { return }
         var index = Dictionary(mails.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
         for var mail in upserts {
             if let position = index[mail.id] {
@@ -238,18 +240,28 @@ final class MailStore {
         mails.first { $0.id == id } ?? feedMails.first { $0.id == id }
     }
 
+    /// Resolve a whole result list in one pass, keeping the search ranking and inbox precedence.
+    func messages(inOrder ids: [String]) -> [Mail] {
+        let wanted = Set(ids)
+        var matches: [String: Mail] = [:]
+        for mail in mails where wanted.contains(mail.id) { matches[mail.id] = mail }
+        if matches.count < wanted.count {
+            for mail in feedMails where wanted.contains(mail.id) && matches[mail.id] == nil {
+                matches[mail.id] = mail
+            }
+        }
+        return ids.compactMap { matches[$0] }
+    }
+
     /// Inbox unread for a scope (switcher rows, subline).
     func unreadCount(for scope: MailboxScope) -> Int {
-        inboxMails.filter { $0.isUnread && (scope == .all || scope.accountID == $0.accountID) }.count
+        mails.count { $0.snoozedUntil == nil && $0.isUnread && (scope == .all || scope.accountID == $0.accountID) }
     }
 
     /// Unread count for whatever the Inbox is showing (switcher or filter-tray accounts).
     var visibleUnreadCount: Int {
-        guard mailbox.isInbox else { return visibleMails.filter(\.isUnread).count }
-        if filter.accounts.isEmpty {
-            return unreadCount(for: mailbox.scope)
-        }
-        return filter.accounts.reduce(0) { $0 + unreadCount(for: .account($1)) }
+        if mailbox.isInbox && !filter.isActive { return unreadCount(for: mailbox.scope) }
+        return visibleSource.count { $0.isUnread && filter.matches($0, scope: mailbox.scope) }
     }
 
     /// The one scope the title names, or nil when the filter tray shows several ("2 accounts").
@@ -290,10 +302,6 @@ final class MailStore {
                 ? (mailbox.scope == .all || mailbox.scope.accountID == mail.accountID)
                 : filter.accounts.contains(mail.accountID)
         }
-    }
-
-    func needsCount(_ action: NeedsAction) -> Int {
-        accountScopedMails.filter { $0.needsAction == action }.count
     }
 
     var needsYouMails: [Mail] {
@@ -459,10 +467,13 @@ final class MailStore {
         let terms = Self.words(in: normalized)
         let firstWord = normalized.split(separator: " ").first.map(String.init) ?? ""
         let isQuestion = normalized.hasSuffix("?") || Self.questionWords.contains(firstWord)
-        let scored = inboxMails
-            .map { mail in (mail, terms.filter { mail.searchText.contains($0) }.count) }
-            .filter { $0.1 > 0 }
-            .sorted { $0.1 > $1.1 }
+        // Build the searchable string once per message, independent of query length.
+        let candidates = inboxMails
+        let scored = candidates.compactMap { mail -> (String, Int)? in
+            let text = mail.searchText
+            let score = terms.count { text.contains($0) }
+            return score > 0 ? (mail.id, score) : nil
+        }
 
         if isQuestion {
             // Rephrased library questions still answer, but only with real overlap. No source, no answer.
@@ -472,13 +483,13 @@ final class MailStore {
             if let best, best.1 >= 2 {
                 return .answer(best.0)
             }
-            return .notFound(closestIDs: scored.prefix(3).map(\.0.id))
+            return .notFound(closestIDs: scored.sorted { $0.1 > $1.1 }.prefix(3).map(\.0))
         }
 
-        let allTerms = inboxMails.filter { mail in terms.allSatisfy { mail.searchText.contains($0) } }
-        let hits = allTerms.isEmpty ? scored.map(\.0) : allTerms
+        let allTerms = terms.isEmpty ? candidates.map(\.id) : scored.compactMap { $0.1 == terms.count ? $0.0 : nil }
+        let hits = allTerms.isEmpty ? scored.sorted { $0.1 > $1.1 }.map(\.0) : allTerms
         guard !hits.isEmpty else { return .notFound(closestIDs: []) }
-        return .results(title: hits.count == 1 ? "1 email" : "\(hits.count) emails", mailIDs: hits.map(\.id))
+        return .results(title: hits.count == 1 ? "1 email" : "\(hits.count) emails", mailIDs: hits)
     }
 
     // MARK: - Morning Drop (C10)

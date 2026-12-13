@@ -246,7 +246,10 @@ private struct BackspaceField: UIViewRepresentable {
 
     func makeUIView(context: Context) -> Field {
         let field = Field()
-        field.font = UIFont(name: DS.Font.Face.bitterRegular.rawValue, size: DS.Compose.fieldText.size)
+        if let font = UIFont(name: DS.Compose.fieldText.face.rawValue, size: DS.Compose.fieldText.size) {
+            field.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: font)
+            field.adjustsFontForContentSizeCategory = true
+        }
         field.textColor = UIColor(DS.Color.ink)
         field.tintColor = UIColor(DS.Color.primary)
         field.keyboardType = .emailAddress
@@ -305,6 +308,7 @@ private struct BackspaceField: UIViewRepresentable {
 struct ComposeSuggestions: View {
     let model: ComposeModel
     let field: ComposeModel.Field
+    let items: [Recipient]
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.s8) {
@@ -314,9 +318,11 @@ struct ComposeSuggestions: View {
                 .padding(.leading, DS.Compose.rowPadH)
                 .accessibilityAddTraits(.isHeader)
             VStack(spacing: 0) {
-                let items = model.suggestions(for: field)
                 ForEach(Array(items.enumerated()), id: \.element.email) { index, suggestion in
-                    if index > 0 { Rectangle().fill(DS.Color.line).frame(height: DS.Compose.rule) }
+                    if index > 0 {
+                        Rectangle().fill(DS.Color.line).frame(height: DS.Compose.rule)
+                            .padding(.leading, DS.Compose.rowPadH + DS.Compose.suggestionAvatar + DS.Space.inner)
+                    }
                     Button { model.pick(suggestion, for: field) } label: {
                         HStack(spacing: DS.Space.s12) {
                             Avatar(initials: suggestion.initials, email: suggestion.email, diameter: DS.Compose.suggestionAvatar,

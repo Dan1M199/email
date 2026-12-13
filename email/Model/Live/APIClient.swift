@@ -74,14 +74,20 @@ struct BodyDTO: Codable {
 
 struct APIError: LocalizedError {
     enum Kind: Equatable {
-        /// No connection, or the server didn't answer.
+        /// The phone has no internet connection.
         case offline
+        /// The internet works but the backend didn't answer: a wrong address, a stopped server or an
+        /// expired tunnel (C13). Handled like offline (actions wait in the outbox), worded differently.
+        case unreachable
         /// Session expired or revoked; the app signs out.
         case unauthorized
         /// The mail account's grant was revoked; it needs signing in again.
         case needsReauth
         case server(Int)
         case decoding
+
+        /// No answer from the backend, whatever the reason: queue and retry later.
+        var isNoConnection: Bool { self == .offline || self == .unreachable }
     }
 
     let kind: Kind
@@ -188,6 +194,12 @@ struct APIClient {
         return request
     }
 
+    /// URLError codes that mean the phone itself has no connection; any other failure to connect means
+    /// the internet works and the backend didn't answer.
+    private static let noInternet: Set<URLError.Code> = [
+        .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff, .callIsActive,
+    ]
+
     private func send(_ request: URLRequest) async throws -> Data {
         let data: Data
         let response: URLResponse
@@ -197,6 +209,8 @@ struct APIClient {
             throw CancellationError()
         } catch let error as URLError where error.code == .cancelled {
             throw CancellationError()
+        } catch let error as URLError where !Self.noInternet.contains(error.code) {
+            throw APIError(kind: .unreachable, message: "Can't reach the server")
         } catch {
             throw APIError(kind: .offline, message: "You're offline")
         }
@@ -204,6 +218,9 @@ struct APIClient {
         switch status {
         case 200..<300:
             return data
+        case 521, 523, 530:
+            // Cloudflare answered for a backend that isn't there (tunnel or origin down).
+            throw APIError(kind: .unreachable, message: "Can't reach the server")
         case 401:
             onUnauthorized()
             throw APIError(kind: .unauthorized, message: Self.detail(data) ?? "Sign in again")

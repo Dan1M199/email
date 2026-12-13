@@ -26,6 +26,13 @@ final class AppSession {
         }
     }
 
+    /// A typed server address, if it's a usable http(s) URL with a host ("https://x.trycloudflare.com").
+    static func serverURL(from text: String) -> URL? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed), url.scheme == "http" || url.scheme == "https", url.host() != nil else { return nil }
+        return url
+    }
+
     /// Changing servers signs out: the cache belongs to the old one.
     func setServer(_ url: URL) {
         guard url != serverURL else { return }

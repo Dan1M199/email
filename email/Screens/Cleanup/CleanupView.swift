@@ -216,7 +216,7 @@ private struct ReviewSheet: View {
         VStack(alignment: .leading, spacing: DS.Space.stack) {
             Text("Review first").textStyle(.heading)
             ScrollView {
-                VStack(spacing: DS.Space.rowGap) {
+                LazyVStack(spacing: DS.Space.rowGap) {
                     ForEach(senders) { sender in
                         let isOn = !unchecked.contains(sender.id)
                         Button {

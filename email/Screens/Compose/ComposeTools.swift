@@ -82,14 +82,20 @@ private struct PanelChrome<Content: View>: View {
                 Text(title).textStyle(DS.Compose.panelTitle).foregroundStyle(DS.Color.ink)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("Done") { model.showPanel(nil) }
-                    .textStyle(DS.Compose.panelDone)
-                    .foregroundStyle(DS.Color.link)
-                    .frame(minHeight: DS.Size.minHit)
-                    .accessibilityHint("Brings the keyboard back")
+                Button { model.showPanel(nil) } label: {
+                    Text("Done")
+                        .textStyle(DS.Compose.panelDone)
+                        .foregroundStyle(DS.Color.link)
+                        .frame(minWidth: DS.Size.minHit, minHeight: DS.Size.minHit)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityHint("Brings the keyboard back")
             }
-            content
-            Spacer(minLength: 0)
+            ScrollView {
+                VStack(alignment: .leading, spacing: DS.Compose.panelGap) { content }
+            }
+            .scrollBounceBehavior(.basedOnSize)
         }
         .padding(DS.Compose.panelPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -231,19 +237,10 @@ struct AttachPanel: View {
         PanelChrome(title: "Attach", model: model) {
             if model.recentPhotos.isAvailable && !model.recentPhotos.photos.isEmpty {
                 HStack(spacing: DS.Space.s8) {
-                    ForEach(model.recentPhotos.photos) { photo in
+                    ForEach(Array(model.recentPhotos.photos.enumerated()), id: \.element.id) { index, photo in
                         let order = model.recentPhotos.order(of: photo)
                         Button { model.toggleRecentPhoto(photo) } label: {
-                            Color.clear
-                                .aspectRatio(1, contentMode: .fit)
-                                .overlay {
-                                    if let image = photo.thumbnail {
-                                        Image(uiImage: image).resizable().scaledToFill()
-                                    } else {
-                                        DS.Color.sunken
-                                    }
-                                }
-                                .clipShape(.ds(DS.Compose.photoRadius))
+                            PhotoTile(photo: photo)
                                 .overlay {
                                     if order != nil {
                                         RoundedRectangle(cornerRadius: DS.Compose.photoRadius, style: .continuous)
@@ -263,10 +260,20 @@ struct AttachPanel: View {
                         }
                         .buttonStyle(PressableStyle())
                         .frame(maxWidth: .infinity)
-                        .accessibilityLabel("Recent photo")
+                        .accessibilityLabel("Recent photo \(index + 1)")
+                        .accessibilityValue(order.map { "Selection \($0)" } ?? "")
                         .accessibilityAddTraits(order != nil ? .isSelected : [])
                     }
+                    // Keep the same four columns even for a library with only one or two photos.
+                    ForEach(model.recentPhotos.photos.count..<DS.Compose.photoCount, id: \.self) { _ in
+                        Color.clear.aspectRatio(1, contentMode: .fit).accessibilityHidden(true)
+                    }
                 }
+            }
+            if model.recentPhotos.failed {
+                Text("Couldn't attach the photo. Tap it to try again.")
+                    .textStyle(DS.Compose.hint)
+                    .foregroundStyle(DS.Color.swipeDelete)
             }
             Grid(horizontalSpacing: DS.Space.s8, verticalSpacing: DS.Space.s8) {
                 GridRow {
@@ -285,17 +292,46 @@ struct AttachPanel: View {
         Button(action: action) {
             HStack(spacing: DS.Space.s8) {
                 PMIconView(icon, size: DS.Compose.attachButtonIcon)
-                Text(title).textStyle(DS.Compose.attachButtonLabel).lineLimit(1)
+                Text(title).textStyle(DS.Compose.attachButtonLabel).lineLimit(2)
                 Spacer(minLength: 0)
             }
             .foregroundStyle(DS.Color.ink)
-            .padding(.horizontal, DS.Space.s16)
+            .padding(.horizontal, DS.Space.s12)
             .frame(maxWidth: .infinity)
-            .frame(height: DS.Compose.attachButtonHeight)
+            .frame(minHeight: DS.Compose.attachButtonHeight)
             .background(DS.Color.card, in: .ds(DS.Compose.attachButtonRadius))
             .overlay(RoundedRectangle(cornerRadius: DS.Compose.attachButtonRadius, style: .continuous).strokeBorder(DS.Color.line, lineWidth: DS.Border.hairline))
         }
         .buttonStyle(PressableStyle())
+    }
+}
+
+/// Each visible tile owns its request, so an iCloud download can't stall the other photos.
+private struct PhotoTile: View {
+    let photo: RecentPhotos.Photo
+    @Environment(\.displayScale) private var displayScale
+    @State private var pixels: CGFloat = 0
+    @State private var thumbnail: UIImage?
+
+    var body: some View {
+        DS.Color.sunken
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                if let thumbnail {
+                    Image(uiImage: thumbnail).resizable().scaledToFill().transition(.opacity)
+                } else {
+                    PMIconView(.photos, size: DS.Compose.toolbarIcon).foregroundStyle(DS.Color.muted)
+                }
+            }
+            .clipShape(.ds(DS.Compose.photoRadius))
+            .onGeometryChange(for: CGFloat.self) { ($0.size.width * displayScale).rounded(.up) } action: { pixels = $0 }
+            .task(id: pixels) {
+                guard pixels > 0 else { return }
+                for await image in photo.thumbnails(pixels: pixels) {
+                    guard !Task.isCancelled else { break }
+                    withAnimation(DS.Motion.reduced) { thumbnail = image }
+                }
+            }
     }
 }
 
@@ -304,15 +340,36 @@ struct AttachPanel: View {
 @MainActor
 @Observable
 final class RecentPhotos {
-    struct Photo: Identifiable, Equatable {
-        let id: String
-        var thumbnail: UIImage?
+    struct Photo: Identifiable {
+        let asset: PHAsset
+        var id: String { asset.localIdentifier }
+
+        // PhotoKit can supply a quick local preview while fetching the exact size from iCloud.
+        func thumbnails(pixels: CGFloat) -> AsyncStream<UIImage> {
+            AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+                let options = PHImageRequestOptions()
+                options.deliveryMode = .opportunistic
+                options.resizeMode = .exact
+                options.isNetworkAccessAllowed = true
+                let size = CGSize(width: pixels, height: pixels)
+                let request = PHImageManager.default().requestImage(for: asset, targetSize: size, contentMode: .aspectFill, options: options) { image, info in
+                    if let image { continuation.yield(image) }
+                    if image == nil || info?[PHImageResultIsDegradedKey] as? Bool != true { continuation.finish() }
+                }
+                continuation.onTermination = { reason in
+                    if case .cancelled = reason { PHImageManager.default().cancelImageRequest(request) }
+                }
+            }
+        }
     }
 
     private(set) var photos: [Photo] = []
     private(set) var isAvailable = false
     private var picked: [String: ComposeAttachment.ID] = [:]
     private var pickOrder: [String] = []
+    private var pending: [String: Task<Void, Never>] = [:]
+    private(set) var failed = false
+    var isLoading: Bool { !pending.isEmpty }
     private var loaded = false
 
     func load() async {
@@ -329,39 +386,29 @@ final class RecentPhotos {
         options.fetchLimit = DS.Compose.photoCount
         let assets = PHAsset.fetchAssets(with: .image, options: options)
         var list: [Photo] = []
-        assets.enumerateObjects { asset, _, _ in list.append(Photo(id: asset.localIdentifier)) }
+        assets.enumerateObjects { asset, _, _ in list.append(Photo(asset: asset)) }
         photos = list
-        for index in photos.indices {
-            photos[index].thumbnail = await thumbnail(photos[index].id)
-        }
     }
 
-    private func thumbnail(_ id: String) async -> UIImage? {
-        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else { return nil }
-        return await withCheckedContinuation { continuation in
-            let options = PHImageRequestOptions()
-            options.deliveryMode = .highQualityFormat
-            options.isNetworkAccessAllowed = true
-            PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: 240, height: 240), contentMode: .aspectFill, options: options) { image, _ in
-                continuation.resume(returning: image)
-            }
-        }
-    }
-
-    func data(for photo: Photo) async -> (Data, String, String)? {
-        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [photo.id], options: nil).firstObject else { return nil }
+    private func data(for photo: Photo) async -> (Data, String, String)? {
+        let asset = photo.asset
         let resource = PHAssetResource.assetResources(for: asset).first
         let filename = resource?.originalFilename ?? "Photo.jpg"
-        return await withCheckedContinuation { continuation in
-            let options = PHImageRequestOptions()
-            options.isNetworkAccessAllowed = true
-            options.version = .current
-            PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { data, uti, _, _ in
-                guard let data else { continuation.resume(returning: nil); return }
-                let type = uti.flatMap { UTType($0)?.preferredMIMEType } ?? "image/jpeg"
-                continuation.resume(returning: (data, filename, type))
-            }
+        let options = PHImageRequestOptions()
+        options.isNetworkAccessAllowed = true
+        options.version = .current
+        let (stream, continuation) = AsyncStream<(Data, String, String)>.makeStream()
+        let request = PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { data, uti, _, _ in
+            defer { continuation.finish() }
+            guard let data else { return }
+            let type = uti.flatMap { UTType($0)?.preferredMIMEType } ?? "image/jpeg"
+            continuation.yield((data, filename, type))
         }
+        continuation.onTermination = { reason in
+            if case .cancelled = reason { PHImageManager.default().cancelImageRequest(request) }
+        }
+        var iterator = stream.makeAsyncIterator()
+        return await iterator.next()
     }
 
     func order(of photo: Photo) -> Int? {
@@ -370,9 +417,42 @@ final class RecentPhotos {
 
     func attachmentID(for photo: Photo) -> ComposeAttachment.ID? { picked[photo.id] }
 
-    func mark(_ photo: Photo, attachmentID: ComposeAttachment.ID) {
-        picked[photo.id] = attachmentID
-        pickOrder.append(photo.id)
+    /// Number the selection on touch, before an iCloud download or file write can finish.
+    func toggle(_ photo: Photo, draftID: UUID, onReady: @escaping (ComposeAttachment) -> Void) {
+        failed = false
+        let key = photo.id
+        if let task = pending.removeValue(forKey: key) {
+            task.cancel()
+            pickOrder.removeAll { $0 == key }
+            return
+        }
+        pickOrder.append(key)
+        pending[key] = Task {
+            var file: ComposeAttachment?
+            if let (data, name, type) = await data(for: photo), !Task.isCancelled {
+                file = await Task.detached(priority: .userInitiated) {
+                    ComposeDraftStore.add(data, filename: name, contentType: type, to: draftID)
+                }.value
+            }
+            guard !Task.isCancelled else {
+                if let file { try? FileManager.default.removeItem(at: ComposeDraftStore.fileURL(draftID, file)) }
+                return
+            }
+            pending[key] = nil
+            guard let file else {
+                pickOrder.removeAll { $0 == key }
+                failed = true
+                return
+            }
+            picked[key] = file.id
+            onReady(file)
+        }
+    }
+
+    func cancelPending() {
+        for task in pending.values { task.cancel() }
+        pickOrder.removeAll { pending[$0] != nil }
+        pending.removeAll()
     }
 
     func forget(attachmentID: ComposeAttachment.ID) {
@@ -433,18 +513,19 @@ private struct AttachmentRow: View {
     let draftID: UUID
     let onRemove: () -> Void
     @State private var thumbnail: UIImage?
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        HStack(spacing: DS.Space.s12) {
+        HStack(spacing: DS.Space.inner) {
             tile
             VStack(alignment: .leading, spacing: 0) {
                 Text(attachment.filename)
-                    .font(.custom(DS.Compose.emailFont.rawValue, fixedSize: 13).weight(.semibold))
+                    .font(DS.Compose.fileName)
                     .foregroundStyle(DS.Compose.EmailColor.ink)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text(sizeLine)
-                    .font(.custom(DS.Compose.emailFont.rawValue, fixedSize: 13))
+                    .font(DS.Compose.fileMeta)
                     .foregroundStyle(DS.Compose.EmailColor.meta)
                     .lineLimit(1)
             }
@@ -465,9 +546,12 @@ private struct AttachmentRow: View {
         .task(id: attachment.id) {
             guard attachment.isImage else { return }
             let url = ComposeDraftStore.fileURL(draftID, attachment)
-            thumbnail = await Task.detached(priority: .utility) {
-                UIImage(contentsOfFile: url.path)?.preparingThumbnail(of: CGSize(width: 108, height: 108))
+            let pixels = DS.Compose.attachmentThumb * displayScale
+            let image = await Task.detached(priority: .utility) {
+                UIImage(contentsOfFile: url.path)?.preparingThumbnail(of: CGSize(width: pixels, height: pixels))
             }.value
+            guard !Task.isCancelled else { return }
+            withAnimation(DS.Motion.reduced) { thumbnail = image }
         }
     }
 
@@ -488,7 +572,7 @@ private struct AttachmentRow: View {
             .clipShape(.ds(DS.Compose.attachmentThumbRadius))
         } else {
             Text(attachment.typeLabel)
-                .font(.custom(DS.Compose.emailFont.rawValue, fixedSize: 10).weight(.bold))
+                .font(DS.Compose.fileType)
                 .foregroundStyle(attachment.isPDF ? DS.Compose.EmailColor.pdfInk : DS.Compose.EmailColor.fileInk)
                 .frame(width: DS.Compose.attachmentThumb, height: DS.Compose.attachmentThumb)
                 .background(attachment.isPDF ? DS.Compose.EmailColor.pdfFill : DS.Compose.EmailColor.fileFill,
@@ -519,27 +603,33 @@ struct AIPromptCard: View {
                 .accessibilityLabel("Close Write with AI")
             }
             .foregroundStyle(DS.Color.ink)
-            TextField("Say what you want to write", text: $model.aiPrompt, axis: .vertical)
+            TextField(text: $model.aiPrompt, axis: .vertical) {
+                Text("Say what you want to write").foregroundStyle(DS.Color.muted)
+            }
                 .textStyle(DS.Compose.aiPrompt)
                 .foregroundStyle(DS.Color.ink)
                 .lineLimit(1...DS.Compose.aiPromptMaxLines)
                 .fixedSize(horizontal: false, vertical: true)
                 .focused(focus, equals: .aiPrompt)
                 .submitLabel(.go)
-            HStack(spacing: DS.Space.s8) {
-                ForEach(ComposeModel.Tone.allCases) { tone in
-                    let on = model.aiTone == tone
-                    Button { model.aiTone = tone } label: {
-                        Text(tone.title)
-                            .textStyle(DS.Compose.chipLabel)
-                            .foregroundStyle(on ? DS.Color.bg : DS.Color.ink)
-                            .padding(.horizontal, DS.Space.s12)
-                            .frame(height: DS.Compose.toneChip)
-                            .background(on ? DS.Color.ink : DS.Color.card, in: Capsule())
-                            .overlay(Capsule().strokeBorder(on ? .clear : DS.Color.line, lineWidth: DS.Border.hairline))
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: DS.Space.chipGap) {
+                    ForEach(ComposeModel.Tone.allCases) { tone in
+                        let on = model.aiTone == tone
+                        Button { model.aiTone = tone } label: {
+                            Text(tone.title)
+                                .textStyle(DS.Compose.chipLabel)
+                                .foregroundStyle(on ? DS.Color.bg : DS.Color.ink)
+                                .padding(.horizontal, DS.Space.s12)
+                                .frame(minHeight: DS.Compose.toneChip)
+                                .background(on ? DS.Color.ink : DS.Color.card, in: Capsule())
+                                .overlay(Capsule().strokeBorder(on ? .clear : DS.Color.line, lineWidth: DS.Border.hairline))
+                                .frame(minHeight: DS.Size.minHit)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressableStyle())
+                        .accessibilityAddTraits(on ? .isSelected : [])
                     }
-                    .buttonStyle(PressableStyle())
-                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
             if let error = model.aiError {
@@ -620,8 +710,10 @@ struct AIDraftBar: View {
                 .textStyle(DS.Compose.chipLabel)
                 .foregroundStyle(DS.Color.softInk)
                 .padding(.horizontal, DS.Space.s16)
-                .frame(height: DS.Compose.refineChip)
+                .frame(minHeight: DS.Compose.refineChip)
                 .background(DS.Color.soft, in: Capsule())
+                .frame(minHeight: DS.Size.minHit)
+                .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
     }

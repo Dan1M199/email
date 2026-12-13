@@ -100,6 +100,11 @@ named Cloudflare tunnel keeps one.
 
 1. **portal.azure.com → Microsoft Entra ID → App registrations → New registration.** Name it Paper Mail;
    *Supported account types*: **Personal Microsoft accounts only**.
+   A personal Microsoft account needs a directory of its own first: sign up at azure.microsoft.com/free
+   (otherwise the portal says the account "does not exist in tenant 'Microsoft Services'").
+   If the app was made with another account type, fix it in **Manifest**, in two saves: first
+   `api.requestedAccessTokenVersion` → `2`, then `signInAudience` → `PersonalMicrosoftAccount`. Until then
+   Microsoft's page answers `unauthorized_client: … not enabled for consumers`.
 2. **Redirect URI**, platform **Web**:
    - `http://localhost:8000/oauth/microsoft/callback` (simulator)
    - `https://<your tunnel host>/oauth/microsoft/callback` (iPhone)

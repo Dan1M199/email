@@ -2,10 +2,6 @@ import SwiftUI
 import UIKit
 
 /// Compose tokens (SPEC C7). Geometry, type and the email-paper colors that the compose screen alone uses.
-///
-/// A few values sit off the 4 · 8 · 12 · 16 · 24 · 32 scale because C7 gives them exactly (the email's
-/// 18 pt padding, the toolbar's 6 pt gap, the AI card's 14 / 10, the AI bar's 34 pt lift). They live here
-/// as named tokens so view code never carries a number.
 extension DS {
     enum Compose {
 
@@ -21,7 +17,7 @@ extension DS {
 
         // MARK: State 1: fields card
 
-        static let blockGap: CGFloat = Space.s12
+        static let blockGap: CGFloat = Space.s16
         static let fieldsRadius: CGFloat = Radius.r24
         static let rowMinHeight: CGFloat = 48
         static let rowPadH: CGFloat = Space.s16
@@ -65,7 +61,7 @@ extension DS {
 
         static let bodyRadius: CGFloat = Message.emailRadius
         /// The email's inner padding.
-        static let bodyPadding: CGFloat = 18
+        static let bodyPadding: CGFloat = Space.s16
         static let quotedToggle = TextStyle.caption.weight(.bold)
         static let quoteBar: CGFloat = 2
         static let quoteIndent: CGFloat = Space.s12
@@ -73,7 +69,7 @@ extension DS {
         // MARK: Toolbar (input accessory)
 
         static let toolbarSide: CGFloat = Space.s12
-        static let toolbarGap: CGFloat = 6
+        static let toolbarGap: CGFloat = Space.s8
         static let toolbarPadV: CGFloat = Space.s8
         static let toolbarButton: CGFloat = Size.buttonS
         static let toolbarIcon: CGFloat = 20
@@ -112,17 +108,20 @@ extension DS {
 
         static let attachmentRadius: CGFloat = 14
         static let attachmentPadV: CGFloat = Space.s8
-        static let attachmentPadH: CGFloat = 10
+        static let attachmentPadH: CGFloat = Space.s12
         static let attachmentThumb: CGFloat = 36
         static let attachmentThumbRadius: CGFloat = 8
         static let attachmentGap: CGFloat = Space.s8
+        static let fileName = SwiftUI.Font.custom(emailFont.rawValue, fixedSize: 13).weight(.semibold)
+        static let fileMeta = SwiftUI.Font.custom(emailFont.rawValue, fixedSize: 13)
+        static let fileType = SwiftUI.Font.custom(emailFont.rawValue, fixedSize: 10).weight(.bold)
         static let attachmentRemove: CGFloat = 12
 
         // MARK: State 5: AI prompt card
 
         static let aiCardRadius: CGFloat = Radius.r26
-        static let aiCardPadding: CGFloat = 14
-        static let aiCardGap: CGFloat = 10
+        static let aiCardPadding: CGFloat = Space.s16
+        static let aiCardGap: CGFloat = Space.s8
         static let aiCardTitle = TextStyle.cardTitle
         static let aiPrompt = TextStyle.bodyL.weight(.medium).size(16, lineHeight: 22)
         static let aiPromptMaxLines = 5
@@ -138,18 +137,18 @@ extension DS {
 
         static let aiTagHeight: CGFloat = 26
         static let aiTagIcon: CGFloat = 13
-        static let aiTagLeading: CGFloat = 14
+        static let aiTagLeading: CGFloat = Space.s16
         static let aiTagPadH: CGFloat = Space.s12
         static let aiTagText = TextStyle.micro.weight(.extraBold)
         static let refineChip: CGFloat = 36
-        static let aiBarBottom: CGFloat = 34
+        static let aiBarBottom: CGFloat = Space.s32
         static let aiBarButton: CGFloat = Size.buttonM
         static let aiBarLabel = TextStyle.bodyStrong
 
         // MARK: Motion
 
         /// C7: every state change is this spring, interruptible; Reduce Motion swaps in a 150 ms cross-fade.
-        static let spring = Animation.spring(response: 0.38, dampingFraction: 0.86)
+        static let spring = Motion.standard
 
         static func animation(reduceMotion: Bool) -> Animation {
             Motion.resolve(spring, reduceMotion: reduceMotion)

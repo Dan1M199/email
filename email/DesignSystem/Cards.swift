@@ -32,6 +32,8 @@ struct HeroChip: View {
             .padding(.vertical, DS.Space.s8)
             .padding(.horizontal, DS.Space.s12)
             .background(DS.Color.onPrimarySoft, in: Capsule())
+            .frame(minHeight: DS.Size.minHit)
+            .contentShape(Rectangle())
     }
 }
 
@@ -77,8 +79,9 @@ struct MessageRowData: Identifiable {
     var accountKind: AccountKind?
 }
 
-/// `card` row, r24, padding 12×16. Unread rows get an 8 pt `primary` dot and ExtraBold sender.
+/// `card` row, r24, padding 12×16. Unread rows get an envelope badge and ExtraBold sender.
 struct MessageRow<Accessory: View>: View {
+    @Environment(\.dynamicTypeSize) private var type
     let message: MessageRowData
     var isSelected = false
     /// Trailing control on the tag line (e.g. Later's "Nudge").
@@ -87,19 +90,19 @@ struct MessageRow<Accessory: View>: View {
     var body: some View {
         HStack(alignment: .top, spacing: DS.Space.inner) {
             Avatar(initials: message.initials, email: message.email, isSelected: isSelected)
+                .overlay(alignment: .topTrailing) {
+                    if message.isUnread {
+                        UnreadBadge(selected: isSelected)
+                            .transition(.opacity)
+                    }
+                }
+                .animation(DS.Motion.reduced, value: message.isUnread)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: DS.Space.rowGap) {
-                    HStack(spacing: DS.Space.s8) {
-                        if message.isUnread {
-                            Circle()
-                                .fill(DS.Color.primary)
-                                .frame(width: 8, height: 8)
-                                .alignmentGuide(.firstTextBaseline) { $0[.bottom] }
-                        }
-                        Text(message.sender)
-                            .textStyle(message.isUnread ? .bodyStrong : DS.TextStyle.bodyStrong.weight(.bold))
-                            .lineLimit(1)
-                    }
+                    Text(message.sender)
+                        .textStyle(message.isUnread ? .bodyStrong : DS.TextStyle.bodyStrong.weight(.bold))
+                        .lineLimit(1)
+                        .accessibilityLabel(message.isUnread ? "Unread, \(message.sender)" : message.sender)
                     Spacer(minLength: 0)
                     Text(message.time)
                         .textStyle(DS.TextStyle.caption.weight(.semibold))
@@ -108,19 +111,22 @@ struct MessageRow<Accessory: View>: View {
                         .fixedSize()
                 }
                 Text(message.subject)
-                    .textStyle(.label)
-                    .lineLimit(1)
+                    .textStyle(message.isUnread ? DS.TextStyle.label.weight(.bold) : .label)
+                    .lineLimit(type.isAccessibilitySize ? 2 : 1)
                 Text(message.snippet)
                     .textStyle(.caption)
                     .foregroundStyle(DS.Color.muted)
                     .lineLimit(1)
-                HStack(spacing: DS.Space.tagGap) {
+                let tags = type.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: DS.Space.tagGap))
+                    : AnyLayout(HStackLayout(spacing: DS.Space.tagGap))
+                tags {
                     // Unclassified mail (before M5 sorts it) has no category tag.
                     if !message.category.isEmpty {
                         Tag(title: message.category, variant: isSelected ? .card : .soft)
                     }
                     Tag(title: message.accountName, variant: .outline, logo: message.accountKind)
-                    Spacer(minLength: 0)
+                    if !type.isAccessibilitySize { Spacer(minLength: 0) }
                     accessory()
                 }
                 .padding(.top, DS.Space.s8)
@@ -176,7 +182,7 @@ struct SegmentedControl<Option: Hashable>: View {
                         }
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableStyle())
                 .accessibilityAddTraits(isActive ? .isSelected : [])
             }
         }
@@ -256,7 +262,7 @@ struct SettingsRow<Leading: View>: View {
             .frame(minHeight: DS.Size.settingsRow)
             .contentShape(.ds(DS.Radius.r24))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle())
     }
 }
 

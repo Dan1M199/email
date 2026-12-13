@@ -101,8 +101,7 @@ struct SignInView: View {
 
     /// Debug builds can point the app at another backend (e.g. the tunnel URL on a real iPhone).
     private func applyServer() -> Bool {
-        let trimmed = server.trimmingCharacters(in: .whitespaces)
-        guard let url = URL(string: trimmed), url.scheme == "http" || url.scheme == "https", url.host() != nil else {
+        guard let url = AppSession.serverURL(from: server) else {
             error = "Enter the server address, like http://localhost:8000"
             return false
         }

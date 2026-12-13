@@ -391,8 +391,16 @@ struct MailDateGroup: Identifiable {
     /// Consecutive runs, so the list's own order (newest or oldest first) is kept.
     static func group(_ mails: [Mail], now: Date = .now) -> [MailDateGroup] {
         var groups: [MailDateGroup] = []
+        let calendar = Calendar.current
+        var day: DateInterval?
         for mail in mails {
-            let title = title(for: mail.receivedAt, now: now)
+            // Date-ordered neighbors usually share a day. Only classify a new day once.
+            if let day, day.start <= mail.receivedAt, mail.receivedAt < day.end {
+                groups[groups.count - 1].mails.append(mail)
+                continue
+            }
+            day = calendar.dateInterval(of: .day, for: mail.receivedAt)
+            let title = title(for: mail.receivedAt, now: now, calendar: calendar)
             if groups.last?.title == title {
                 groups[groups.count - 1].mails.append(mail)
             } else {

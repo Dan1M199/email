@@ -283,6 +283,8 @@ struct MailPreviewCard: View {
 /// A loading message row (C12 "loading (skeleton rows)"): MessageRow's exact layout, with the same text
 /// styles redacted to placeholder bars, so rows land in place with no jump at any text size.
 struct SkeletonMailRow: View {
+    @Environment(\.dynamicTypeSize) private var type
+
     var body: some View {
         HStack(alignment: .top, spacing: DS.Space.inner) {
             Circle()
@@ -295,8 +297,12 @@ struct SkeletonMailRow: View {
                     Text("9:41 AM").textStyle(DS.TextStyle.caption.weight(.semibold))
                 }
                 Text("A subject line for the email").textStyle(.label)
+                    .lineLimit(type.isAccessibilitySize ? 2 : 1)
                 Text("The first line of what the email says, cut short").textStyle(.caption)
-                HStack(spacing: DS.Space.tagGap) {
+                let tags = type.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: DS.Space.tagGap))
+                    : AnyLayout(HStackLayout(spacing: DS.Space.tagGap))
+                tags {
                     Tag(title: "Category", variant: .card)
                     Tag(title: "Account", variant: .outline)
                 }

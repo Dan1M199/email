@@ -36,7 +36,7 @@ struct RootView: View {
         .overlay(alignment: .bottom) {
             bottomChrome
                 .animation(DS.Motion.standard, value: router.isAtRoot)
-                .animation(DS.Motion.quick, value: keyboardVisible)
+                .animation(DS.Motion.resolve(DS.Motion.quick, reduceMotion: reduceMotion), value: hidesBarForInput)
                 .animation(DS.Motion.standard, value: router.isSelecting)
         }
         // Stage the focus behind the native sheets (C11); the system dims and blocks taps.
@@ -117,14 +117,18 @@ struct RootView: View {
 
     // MARK: - Bottom bar
 
-    /// Hidden while pushed and while the keyboard is up, so it never covers a focused field.
+    private var hidesBarForInput: Bool {
+        keyboardVisible || (router.tab == .ask && router.askInputFocused)
+    }
+
+    /// Hidden while pushed and while editing, including with a hardware keyboard.
     @ViewBuilder
     private var bottomChrome: some View {
-        if router.isAtRoot && !keyboardVisible {
+        if router.isAtRoot && !hidesBarForInput {
             chromeContent
                 .overlay { switcherDim }
                 .ignoresSafeArea(.keyboard)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
         }
     }
 
@@ -133,7 +137,7 @@ struct RootView: View {
             if router.isSelecting {
                 // C4.4: the selection bar replaces the tab bar.
                 SelectionBar()
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             } else {
                 BottomBar(
                     selection: tabBinding,
@@ -160,7 +164,7 @@ struct RootView: View {
                         router.switcherOpenRequest += 1
                     }
                 )
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
     }
@@ -215,7 +219,7 @@ struct RootView: View {
     private func destination(for route: Route) -> some View {
         switch route {
         case let .message(id, context, prefill, zoomSource, folder):
-            if let zoomSource {
+            if let zoomSource, !reduceMotion {
                 // C4.1: the row card expands into the page.
                 MessageView(startID: id, context: context, prefill: prefill, folder: folder)
                     .navigationTransition(.zoom(sourceID: zoomSource, in: zoomNamespace))

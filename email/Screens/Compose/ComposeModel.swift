@@ -61,7 +61,6 @@ final class ComposeModel {
     var aiError: String?
     private var aiSnapshot: NSAttributedString?
     private var aiTask: Task<Void, Never>?
-    private var aiText = ""
     private var lastAIRequest: ComposeAPI.DraftRequest?
 
     // Suggestions
@@ -234,9 +233,15 @@ final class ComposeModel {
             result.append(Recipient(name: name, email: email))
         }
         // Recent correspondents first (how often and how recently), then the phone's contacts.
-        for contact in contacts { consider(contact.name, contact.email) }
-        for contact in deviceContacts { consider(contact.name, contact.email) }
-        return Array(result.prefix(DS.Compose.suggestionMax))
+        for contact in contacts {
+            consider(contact.name, contact.email)
+            if result.count == DS.Compose.suggestionMax { return result }
+        }
+        for contact in deviceContacts {
+            consider(contact.name, contact.email)
+            if result.count == DS.Compose.suggestionMax { break }
+        }
+        return result
     }
 
     func loadSuggestions() async {
@@ -339,8 +344,13 @@ final class ComposeModel {
     // MARK: Attachments
 
     func attach(_ data: Data, filename: String, contentType: String) {
-        guard var attachment = ComposeDraftStore.add(data, filename: filename, contentType: contentType, to: draft.id) else { return }
-        attachment.sendBytes = attachment.isImage ? nil : data.count
+        guard let attachment = ComposeDraftStore.add(data, filename: filename, contentType: contentType, to: draft.id) else { return }
+        appendAttachment(attachment)
+    }
+
+    private func appendAttachment(_ file: ComposeAttachment) {
+        var attachment = file
+        attachment.sendBytes = attachment.isImage ? nil : attachment.byteCount
         draft.attachments.append(attachment)
         editor.refreshFooter()
         touched()
@@ -370,7 +380,8 @@ final class ComposeModel {
         let draftID = draft.id
         Task {
             let bytes = await Task.detached(priority: .utility) { attachment.outgoingData(draftID: draftID)?.data.count }.value
-            guard let bytes, let index = draft.attachments.firstIndex(where: { $0.id == id }) else { return }
+            guard let bytes, let index = draft.attachments.firstIndex(where: { $0.id == id }),
+                  draft.attachments[index].imageSize == attachment.imageSize else { return }
             draft.attachments[index].sendBytes = bytes
             editor.refreshFooter()
         }
@@ -381,10 +392,8 @@ final class ComposeModel {
             removeAttachment(attachmentID)
             return
         }
-        Task {
-            guard let (data, filename, type) = await recentPhotos.data(for: photo) else { return }
-            attach(data, filename: filename, contentType: type)
-            if let id = draft.attachments.last?.id { recentPhotos.mark(photo, attachmentID: id) }
+        recentPhotos.toggle(photo, draftID: draft.id) { [weak self] file in
+            self?.appendAttachment(file)
         }
     }
 
@@ -439,6 +448,7 @@ final class ComposeModel {
     }
 
     func stop() {
+        recentPhotos.cancelPending()
         syncTask?.cancel()
         aiTask?.cancel()
         autosaveTask?.cancel()
@@ -526,7 +536,7 @@ final class ComposeModel {
             threadMessageIds: draft.replyToID.map { [$0] } ?? [],
             existingBody: existing,
             refine: refine?.rawValue,
-            previousDraft: refine == nil ? nil : aiText
+            previousDraft: refine == nil ? nil : editor.userText
         )
         lastAIRequest = request
         ai = .streaming
@@ -552,6 +562,7 @@ final class ComposeModel {
         let pieces = api?.streamDraft(request) ?? Self.previewStream(request)
         do {
             for try await piece in pieces {
+                try Task.checkCancellation()
                 text += piece
                 if ContinuousClock.now - lastFlush >= DS.Compose.streamFlush {
                     editor.replaceUserRegion(with: text)
@@ -562,7 +573,6 @@ final class ComposeModel {
             guard !Task.isCancelled else { return }
             editor.replaceUserRegion(with: text)
             editor.scrollToTop()
-            aiText = text
             ai = .pending
             AccessibilityNotification.Announcement("Draft written by AI, editable").post()
         } catch is CancellationError {

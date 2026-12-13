@@ -17,6 +17,7 @@ struct WidgetCard<Content: View>: View {
     var fill: Fill = .card
     var shape: Shape = .square
     var height: CGFloat = Self.height
+    var hasActions = false
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -25,10 +26,10 @@ struct WidgetCard<Content: View>: View {
         }
         .padding(DS.Space.cardPadAnswer)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .frame(height: height, alignment: .topLeading)
+        .frame(minHeight: height, alignment: .topLeading)
         .foregroundStyle(textColor)
         .background(fillColor, in: .ds(DS.Radius.r30))
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: hasActions ? .contain : .combine)
     }
 }
 
@@ -46,6 +47,20 @@ private extension WidgetCard {
         case .primary: DS.Color.onPrimary
         case .card: DS.Color.ink
         case .oat: DS.Color.onOatChai
+        }
+    }
+}
+
+/// Keep the pair on one page while giving each widget a full line at accessibility sizes.
+struct WidgetPair<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var type
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        if type.isAccessibilitySize {
+            VStack(spacing: DS.Space.s16) { content() }
+        } else {
+            HStack(alignment: .top, spacing: DS.Space.inner) { content() }
         }
     }
 }

@@ -13,7 +13,12 @@ import UIKit
 @Observable
 final class SyncEngine {
     enum Outcome: Equatable {
-        case updated, offline, failed
+        case updated, offline, unreachable, failed
+
+        /// The outcome for an error that means the backend didn't answer.
+        init(noConnection kind: APIError.Kind) {
+            self = kind == .unreachable ? .unreachable : .offline
+        }
     }
 
     let store: MailStore
@@ -33,6 +38,8 @@ final class SyncEngine {
     /// Rows that came into view, newest last; only the latest few are kept (scrolled-past ones drop).
     @ObservationIgnored private var prefetchQueue: [String] = []
     @ObservationIgnored private var prefetchesRunning = 0
+    /// Why the last flush stopped early: no internet, or a backend that didn't answer.
+    @ObservationIgnored private var flushStop: Outcome = .offline
 
     private var cursorKey: String { "syncCursor:\(session.serverURL.absoluteString)" }
     private var cursor: Int {
@@ -140,6 +147,7 @@ final class SyncEngine {
 
     /// Sends the outbox in order. Returns false when the server can't be reached (the rest waits).
     private func flush() async -> Bool {
+        flushStop = .offline
         while true {
             let queue = pendingOps
             guard let first = queue.first, let firstOp = first.op else {
@@ -171,7 +179,8 @@ final class SyncEngine {
                 )
                 let now = Date.now
                 for id in op.ids { confirmedAt[id] = now }
-            } catch let error as APIError where error.kind == .offline || error.kind == .unauthorized {
+            } catch let error as APIError where error.kind.isNoConnection || error.kind == .unauthorized {
+                if error.kind.isNoConnection { flushStop = Outcome(noConnection: error.kind) }
                 return false
             } catch let error as APIError {
                 if case .server(let status) = error.kind, status >= 500, status != 502 {
@@ -203,13 +212,15 @@ final class SyncEngine {
 
     /// Pull to refresh: the server checks every provider now, then we pull.
     func refresh() async -> Outcome {
-        guard await flush() else { return .offline }
+        guard await flush() else { return flushStop }
         do {
             try await api.send("POST", "/v1/sync/refresh", timeout: 30)
-        } catch let error as APIError where error.kind == .offline {
-            return .offline
+        } catch let error as APIError where error.kind.isNoConnection {
+            return Outcome(noConnection: error.kind)
         } catch {
-            // The pull below still shows whatever the server has.
+            // Still collect cached changes, but don't confirm a provider refresh that failed.
+            let pull = await sync()
+            return pull == .updated ? .failed : pull
         }
         return await sync()
     }
@@ -217,7 +228,7 @@ final class SyncEngine {
     private func runSync() async -> Outcome {
         isSyncing = true
         defer { isSyncing = false }
-        guard await flush() else { return .offline }
+        guard await flush() else { return flushStop }
         do {
             var more = true
             while more {
@@ -229,8 +240,8 @@ final class SyncEngine {
             }
             lastSyncedAt = .now
             return .updated
-        } catch let error as APIError where error.kind == .offline {
-            return .offline
+        } catch let error as APIError where error.kind.isNoConnection {
+            return Outcome(noConnection: error.kind)
         } catch {
             return .failed
         }

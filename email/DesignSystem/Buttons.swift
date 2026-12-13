@@ -20,7 +20,8 @@ struct PressableStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .scaleEffect(configuration.isPressed && !reduceMotion ? scale : 1)
-                .animation(DS.Motion.tap, value: configuration.isPressed)
+                .opacity(configuration.isPressed && reduceMotion ? DS.Motion.pressedOpacity : 1)
+                .animation(DS.Motion.resolve(DS.Motion.tap, reduceMotion: reduceMotion), value: configuration.isPressed)
                 .onChange(of: configuration.isPressed) { _, pressed in
                     if pressed { onPress?() }
                 }
@@ -180,11 +181,16 @@ struct OnPrimaryButton<Accessory: View>: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: DS.Space.rowGap) {
-                Text(title)
-                    .textStyle(size.style)
-                    .lineLimit(1)
-                accessory()
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: DS.Space.rowGap) {
+                    Text(title).textStyle(size.style).lineLimit(1)
+                    accessory()
+                }
+                VStack(spacing: DS.Space.s4) {
+                    Text(title).textStyle(size.style).multilineTextAlignment(.center)
+                    accessory()
+                }
+                .padding(.vertical, DS.Space.s8)
             }
             .foregroundStyle(variant == .filled ? DS.Color.primaryDeep : DS.Color.onPrimary)
             .padding(.horizontal, DS.Space.rowPadH)

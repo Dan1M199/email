@@ -5,6 +5,7 @@ import SwiftUI
 struct WidgetShelf: View {
     @AppStorage(Prefs.shelfLayout) private var layout = ShelfLayout.standard
     @State private var page: Int? = 0
+    @Environment(\.dynamicTypeSize) private var type
     @State private var pageHeight = WidgetCard<EmptyView>.height
 
     var body: some View {
@@ -15,7 +16,12 @@ struct WidgetShelf: View {
                     ForEach(Array(layout.pages.enumerated()), id: \.offset) { index, page in
                         ShelfPageView(page: page, height: pageHeight)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
-                                pageHeight = max(pageHeight, $0)
+                                // The hero can reflow from a column of chips to a row after first layout.
+                                if page == .wide(.needsYou) {
+                                    pageHeight = max(WidgetCard<EmptyView>.height, $0)
+                                } else if !layout.pages.contains(.wide(.needsYou)) {
+                                    pageHeight = max(pageHeight, $0)
+                                }
                             }
                             .containerRelativeFrame(.horizontal)
                             .id(index)
@@ -33,6 +39,7 @@ struct WidgetShelf: View {
                 PageDots(count: layout.pages.count, current: min(page ?? 0, layout.pages.count - 1))
             }
         }
+        .onChange(of: type) { pageHeight = WidgetCard<EmptyView>.height }
         .onChange(of: layout) {
             // Re-measure from scratch: a removed tall widget shouldn't leave the shelf tall.
             pageHeight = WidgetCard<EmptyView>.height
@@ -43,6 +50,7 @@ struct WidgetShelf: View {
 
 /// One page: a wide widget, or two squares (first `primary`, second `card`).
 struct ShelfPageView: View {
+    @Environment(\.dynamicTypeSize) private var type
     let page: ShelfPage
     var height: CGFloat = WidgetCard<EmptyView>.height
 
@@ -51,9 +59,11 @@ struct ShelfPageView: View {
         case let .wide(widget):
             ShelfWidgetView(widget: widget, slot: .wide, height: height)
         case let .squares(first, second):
-            HStack(spacing: DS.Space.inner) {
-                ShelfWidgetView(widget: first, slot: .square, fill: .primary, height: height)
-                ShelfWidgetView(widget: second, slot: .square, fill: .card, height: height)
+            // A stacked pair can't feed its combined height back to each child.
+            let itemHeight = type.isAccessibilitySize ? WidgetCard<EmptyView>.height : height
+            WidgetPair {
+                ShelfWidgetView(widget: first, slot: .square, fill: .primary, height: itemHeight)
+                ShelfWidgetView(widget: second, slot: .square, fill: .card, height: itemHeight)
             }
         }
     }
@@ -67,14 +77,21 @@ struct NeedsYouWidget: View {
     @AppStorage(Prefs.aiSorting) private var aiSorting = true
 
     var body: some View {
-        let reply = store.needsCount(.reply)
-        let pay = store.needsCount(.pay)
-        let sign = store.needsCount(.sign)
-        let total = reply + pay + sign
-
         if !aiSorting || store.overnightSorted == nil {
             pausedCard
-        } else if total == 0 {
+        } else {
+            sortedCard
+        }
+    }
+
+    @ViewBuilder
+    private var sortedCard: some View {
+        let needs = store.needsYouMails
+        let reply = needs.count { $0.needsAction == .reply }
+        let pay = needs.count { $0.needsAction == .pay }
+        let sign = needs.count { $0.needsAction == .sign }
+        let total = needs.count
+        if total == 0 {
             allClearCard
         } else {
             HeroCard {
@@ -82,7 +99,7 @@ struct NeedsYouWidget: View {
                     PMIconView(.sparkle, size: DS.Icon.small)
                     Text("Sorted \(store.overnightSorted ?? 0) new emails overnight")
                         .textStyle(.label)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 // Only the number rolls; the words stay put.
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
@@ -171,7 +188,8 @@ struct NeedsYouWidget: View {
                     .font(.system(size: DS.Icon.small, weight: .semibold))
                 Text("Sorting paused").textStyle(.label)
             }
-            Text("\(store.unreadCount(for: .all)) unread").textStyle(.titleS)
+            Text("\(store.visibleUnreadCount) unread").textStyle(.titleS)
+                .contentTransition(.numericText())
             // TODO(spec): M5 — until mail is classified, AI widgets fall back to unread counts (C13).
             Text(aiSorting ? "Unread counts until sorting is back." : "Turn AI sorting back on in Settings to see what needs you.")
                 .textStyle(.label)
@@ -184,7 +202,7 @@ struct NeedsYouWidget: View {
             Image(systemName: "checkmark")
                 .font(.system(size: DS.Icon.button, weight: .bold))
                 .foregroundStyle(DS.Color.fernwood)
-                .frame(width: 44, height: 44)
+                .frame(width: DS.Size.iconButton, height: DS.Size.iconButton)
                 .background(DS.Color.onFernwood, in: Circle())
             Text("Nothing needs you").textStyle(.titleS)
             Text("Sorted \(store.overnightSorted ?? 0) new emails overnight.").textStyle(.label)
@@ -206,7 +224,7 @@ struct UnreadByAccountWidget: View {
 
     var body: some View {
         let total = store.unreadCount(for: .all)
-        WidgetCard(fill: fill, shape: isWide ? .wide : .square, height: height) {
+        WidgetCard(fill: fill, shape: isWide ? .wide : .square, height: height, hasActions: true) {
             WidgetLabel(title: "Unread")
             Text(total.formatted())
                 .textStyle(.displayXL)
@@ -214,7 +232,7 @@ struct UnreadByAccountWidget: View {
                 .minimumScaleFactor(0.5)
                 .padding(.top, DS.Space.s8)
             Spacer(minLength: DS.Space.rowGap)
-            VStack(alignment: .leading, spacing: DS.Space.tight) {
+            VStack(alignment: .leading, spacing: 0) {
                 // TODO(spec): with more than three accounts the square widget lists the first three.
                 ForEach(store.connectedAccounts.prefix(isWide ? 4 : 3)) { account in
                     let count = store.unreadCount(for: .account(account.id))
@@ -235,10 +253,10 @@ struct UnreadByAccountWidget: View {
                                 .textStyle(DS.TextStyle.caption.weight(.extraBold))
                                 .monospacedDigit()
                         }
-                        .frame(minHeight: 22)
+                        .frame(minHeight: DS.Size.minHit)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableStyle())
                     .accessibilityLabel("\(account.name), \(count) unread")
                 }
             }

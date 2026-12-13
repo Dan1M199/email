@@ -14,7 +14,7 @@ struct InboxView: View {
     /// How far the large title has scrolled away (0…1); read only by the title's own modifier.
     @State private var titleCollapse = TitleCollapse()
     @State private var showsCompactHeader = false
-    @State private var isInteracting = false
+    @State private var reserveRefreshSpace = false
     @State private var refresh = RefreshPhase.idle
     @State private var refreshTick = 0
     @State private var viewportHeight: CGFloat = 0
@@ -34,17 +34,19 @@ struct InboxView: View {
     private static let contentSpace = "inboxContent"
 
     var body: some View {
+        // One projection supplies the rows, navigation, range selection and selection cleanup.
+        let list = InboxList(store: store)
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.Space.stack) {
-                    header
+                    header(ids: list.ids)
                         .modifier(CollapsingTitle(metrics: titleCollapse, reduceMotion: reduceMotion))
                         .id(ScrollAnchor.top)
                         .zIndex(1)
-                    belowHeader
+                    belowHeader(list)
                 }
                 .padding(.horizontal, DS.Space.screenH)
-                .padding(.top, DS.Space.topInset + (refresh == .idle ? 0 : RefreshIndicator.reservedHeight))
+                .padding(.top, DS.Space.topInset + (reserveRefreshSpace ? DS.Letter.refreshSpace : 0))
                 .padding(.bottom, DS.Space.barClearance)
                 .background {
                     // C4.4: tapping empty space leaves multi-select.
@@ -54,18 +56,23 @@ struct InboxView: View {
                             .onTapGesture { endSelection() }
                     }
                 }
+                .overlay(alignment: .top) {
+                    // Stay with the content if the user resumes scrolling before sync finishes.
+                    RefreshIndicator(phase: refresh, metrics: pull, reserved: reserveRefreshSpace)
+                        .animation(motion(DS.Motion.quick), value: refresh)
+                }
                 .coordinateSpace(.named(Self.contentSpace))
                 .gesture(
                     AvatarColumnPanGesture(
                         isEnabled: router.isSelecting,
                         maxStartX: DS.Space.screenH + DS.Space.rowPadH + DS.Size.avatarRow + DS.Space.rowGap,
                         coordinateSpace: .named(Self.contentSpace),
-                        onBegan: rangeBegan,
-                        onChanged: rangeChanged,
+                        onBegan: { rangeBegan($0, ids: list.ids) },
+                        onChanged: { rangeChanged($0, ids: list.ids) },
                         onEnded: { rangeAnchor = nil }
                     )
                 )
-                .animation(motion(DS.Motion.standard), value: refresh)
+                .animation(motion(DS.Motion.standard), value: reserveRefreshSpace)
                 .animation(DS.Motion.quick, value: router.isSelecting)
             }
             .scrollIndicators(.hidden)
@@ -84,19 +91,17 @@ struct InboxView: View {
                 updateBarMinimized(offset: offset)
                 let compact = offset > DS.Size.compactHeaderOffset
                 if compact != showsCompactHeader { showsCompactHeader = compact }
-                if -offset >= DS.Size.refreshTrigger && isInteracting && refresh == .idle {
+                if newPull >= DS.Size.refreshTrigger && pull.canTrigger && refresh == .idle {
                     startRefresh()
                 }
             }
             .onScrollPhaseChange { _, phase in
-                isInteracting = phase == .interacting
+                pull.canTrigger = phase == .interacting
+                if phase != .interacting && refresh != .idle { reserveRefreshSpace = true }
                 // Scrolling closes any open swipe row.
                 if phase == .interacting, router.openSwipeID != nil {
                     router.openSwipeID = nil
                 }
-            }
-            .overlay(alignment: .top) {
-                RefreshIndicator(phase: refresh, metrics: pull)
             }
             .overlay(alignment: .top) {
                 compactHeader
@@ -119,8 +124,10 @@ struct InboxView: View {
         // Folders other than Inbox and Snoozed are read from the server when they're opened.
         .task(id: store.mailbox) { await store.openFeed() }
         .sensoryFeedback(.impact(weight: .light), trigger: refreshTick)
+        .sensoryFeedback(.success, trigger: refresh) { _, phase in phase == .done }
         .sensoryFeedback(.selection, trigger: rangeTick)
-        .onChange(of: displayedIDs) { _, ids in
+        .onChange(of: list.ids) { _, ids in
+            guard !router.selectedIDs.isEmpty else { return }
             // Drop selections that left the list (archived, filtered out).
             let visible = Set(ids)
             if !router.selectedIDs.isSubset(of: visible) {
@@ -135,7 +142,7 @@ struct InboxView: View {
 
     /// Everything under the title. While the account dropdown is open it stays in place under the
     /// scrim, scaled to 0.96 from the top and softly blurred (C11 staging); tapping the scrim closes it.
-    private var belowHeader: some View {
+    private func belowHeader(_ list: InboxList) -> some View {
         VStack(alignment: .leading, spacing: DS.Space.stack) {
             Group {
                 if store.filter.isActive {
@@ -149,7 +156,7 @@ struct InboxView: View {
             .opacity(router.isSelecting ? 0.4 : 1)
             .allowsHitTesting(!router.isSelecting)
             .accessibilityHidden(router.isSelecting)
-            mailboxContent
+            mailboxContent(list)
         }
         .animation(reduceMotion ? DS.Motion.reduced : DS.Motion.dim) {
             $0.scaleEffect(router.showSwitcher && !reduceMotion ? DS.Switcher.contentScale : 1, anchor: .top)
@@ -161,10 +168,10 @@ struct InboxView: View {
 
     /// The message list, keyed by mailbox: a new mailbox slides in 24 pt from the side it sits on in the
     /// switcher order while the old one fades (C2.2). A ZStack so the two overlap instead of stacking.
-    private var mailboxContent: some View {
+    private func mailboxContent(_ list: InboxList) -> some View {
         ZStack(alignment: .topLeading) {
             VStack(alignment: .leading, spacing: DS.Space.stack) {
-                messageList
+                messageList(list)
             }
             .environment(\.mailFolder, store.mailbox.folder)
             .id(store.mailbox.key + store.viewTitle)
@@ -202,9 +209,9 @@ struct InboxView: View {
     // MARK: - Header
 
     @ViewBuilder
-    private var header: some View {
+    private func header(ids: [String]) -> some View {
         if router.isSelecting {
-            selectionHeader
+            selectionHeader(ids: ids)
         } else {
             standardHeader
         }
@@ -272,14 +279,13 @@ struct InboxView: View {
     /// The subline's number: unread in the view, or the folder's total (Drafts, Snoozed).
     private var folderCount: Int {
         guard store.mailbox.folder.countStyle == .total else { return store.visibleUnreadCount }
-        if store.mailbox.folder == .role(.snoozed) { return store.visibleMails.count }
+        if store.mailbox.folder == .role(.snoozed) { return store.visibleCount }
         let info = store.folderList(for: store.mailbox.scope).first { $0.ref == store.mailbox.folder }
-        return info?.total ?? store.visibleMails.count
+        return info?.total ?? store.visibleCount
     }
 
     /// C4.4: "4 selected", Select all in view, Done.
-    private var selectionHeader: some View {
-        let ids = displayedIDs
+    private func selectionHeader(ids: [String]) -> some View {
         let allSelected = !ids.isEmpty && Set(ids).isSubset(of: router.selectedIDs)
         return HStack(alignment: .top, spacing: DS.Space.inner) {
             VStack(alignment: .leading, spacing: DS.Space.tight) {
@@ -457,16 +463,23 @@ struct InboxView: View {
 
     private func startRefresh() {
         guard refresh == .idle else { return }
+        // Don't add padding under a finger that's still pulling, or trigger twice on one drag.
+        reserveRefreshSpace = !pull.canTrigger
+        pull.canTrigger = false
         refresh = .refreshing
         refreshTick += 1
         Task {
-            let outcome: SyncEngine.Outcome
+            var outcome: SyncEngine.Outcome
             if let sync = store.sync {
                 outcome = await sync.refresh()
                 // A folder read from the server reloads too, with its counts.
-                if !store.mailbox.isLocal {
+                let mailbox = store.mailbox
+                if !mailbox.isLocal && outcome != .offline && outcome != .unreachable {
                     await store.reloadFeed()
-                    await store.loadFolders(for: store.mailbox.scope)
+                    if store.mailbox == mailbox {
+                        if case .failed = store.feedPhase { outcome = .failed }
+                        await store.loadFolders(for: mailbox.scope)
+                    }
                 }
             } else {
                 // Preview data: nothing to fetch.
@@ -476,11 +489,13 @@ struct InboxView: View {
             refresh = switch outcome {
             case .updated: .done
             case .offline: .offline
+            case .unreachable: .unreachable
             case .failed: .failed
             }
             if outcome == .failed { toasts.signalError() }
             AccessibilityNotification.Announcement(refresh.message).post()
             try? await Task.sleep(for: .seconds(2))
+            reserveRefreshSpace = false
             refresh = .idle
         }
     }
@@ -506,28 +521,35 @@ struct InboxView: View {
 
     /// Pinned (newest first, until unpinned), then Priority (up to 4), then everything else.
     /// A flat list in the chosen sort when filtered or outside the inbox.
-    private var sections: (pinned: [Mail], priority: [Mail], rest: [Mail]) {
-        let mails = store.visibleMails
-        guard !store.filter.isActive, store.mailbox.isInbox else { return ([], [], mails) }
-        let pinned = mails.filter(\.isPinned)
-        let unpinned = mails.filter { !$0.isPinned }
-        let priority = Array(unpinned.filter { $0.priority.isPriority }.prefix(4))
-        let priorityIDs = Set(priority.map(\.id))
-        return (pinned, priority, unpinned.filter { !priorityIDs.contains($0.id) })
-    }
+    private struct InboxList {
+        var pinned: [Mail] = []
+        var priority: [Mail] = []
+        var rest: [Mail] = []
+        let ids: [String]
 
-    /// Row IDs in on-screen order (paging context, Select all, range select).
-    private var displayedIDs: [String] {
-        let sections = sections
-        return (sections.pinned + sections.priority + sections.rest).map(\.id)
+        init(store: MailStore) {
+            let mails = store.visibleMails
+            if !store.filter.isActive && store.mailbox.isInbox {
+                for mail in mails {
+                    if mail.isPinned { pinned.append(mail) }
+                    else if mail.priority.isPriority && priority.count < 4 { priority.append(mail) }
+                    else { rest.append(mail) }
+                }
+            } else {
+                rest = mails
+            }
+            ids = pinned.map(\.id) + priority.map(\.id) + rest.map(\.id)
+        }
     }
 
     @ViewBuilder
-    private var messageList: some View {
-        let (pinned, priority, rest) = sections
-        let ordered = (pinned + priority + rest).map(\.id)
+    private func messageList(_ list: InboxList) -> some View {
+        let (pinned, priority, rest) = (list.pinned, list.priority, list.rest)
+        let ordered = list.ids
         if !store.mailbox.isLocal {
             folderList(rest, context: ordered)
+        } else if ordered.isEmpty && store.mails.isEmpty && store.sync?.lastSyncedAt == nil && store.sync?.isSyncing == true {
+            loadingRows("mail")
         } else if ordered.isEmpty {
             emptyState
         } else if store.filter.isActive || !store.mailbox.isInbox {
@@ -551,6 +573,14 @@ struct InboxView: View {
         }
     }
 
+    private func loadingRows(_ name: String) -> some View {
+        VStack(spacing: DS.Space.rowGap) {
+            ForEach(0..<4, id: \.self) { _ in SkeletonMailRow() }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading \(name)")
+    }
+
     /// A folder read from the server: its rows, then a footer that loads the next page as it scrolls
     /// into view. First load shows skeleton rows; failures keep what's shown and offer Try again.
     @ViewBuilder
@@ -560,11 +590,7 @@ struct InboxView: View {
         if mails.isEmpty {
             switch store.feedPhase {
             case .idle, .loading:
-                VStack(spacing: DS.Space.rowGap) {
-                    ForEach(0..<4, id: \.self) { _ in SkeletonMailRow() }
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Loading \(name)")
+                loadingRows(name)
             case let .failed(message):
                 EmptyStateCard(icon: .sf("exclamationmark"), title: "Couldn't load \(name)", message: message, actionTitle: "Try again") {
                     Task { await store.reloadFeed() }
@@ -662,23 +688,22 @@ struct InboxView: View {
         return rowFrames.frames.first { ($0.value.minY - slack)...($0.value.maxY + slack) ~= point.y }?.key
     }
 
-    private func rangeBegan(_ point: CGPoint) {
+    private func rangeBegan(_ point: CGPoint, ids: [String]) {
         guard let id = rowID(at: point) else { return }
         rangeAnchor = id
         rangeBaseline = router.selectedIDs
         rangeSelects = !rangeBaseline.contains(id)
-        applyRange(to: id)
+        applyRange(to: id, ids: ids)
     }
 
-    private func rangeChanged(_ point: CGPoint) {
+    private func rangeChanged(_ point: CGPoint, ids: [String]) {
         guard rangeAnchor != nil, let id = rowID(at: point) else { return }
-        applyRange(to: id)
+        applyRange(to: id, ids: ids)
     }
 
     /// Every row between the anchor and the finger takes the anchor's new state;
     /// rows the finger has backed off return to how they were.
-    private func applyRange(to id: String) {
-        let ids = displayedIDs
+    private func applyRange(to id: String, ids: [String]) {
         guard let anchor = rangeAnchor,
               let start = ids.firstIndex(of: anchor),
               let end = ids.firstIndex(of: id)
@@ -817,19 +842,20 @@ private struct UpdatedStamp: View {
 // MARK: - Refresh indicator
 
 enum RefreshPhase: Equatable {
-    case idle, refreshing, done, offline, failed
+    case idle, refreshing, done, offline, unreachable, failed
 
     var message: String {
         switch self {
-        case .idle, .refreshing, .done: "Updated just now"
+        case .idle: "Pull to refresh"
+        case .refreshing: "Checking all accounts"
+        case .done: "Updated just now"
         case .offline: "You're offline"
+        case .unreachable: "Can't reach the server"
         case .failed: "Couldn't update"
         }
     }
 }
 
-/// Custom rounded pull-to-refresh indicator (C4.5): grows with the pull, spins while checking,
-/// then shows "Updated just now" for 2 s.
 /// Plain (unobserved) storage for row frames.
 final class RowFrames {
     var frames: [String: CGRect] = [:]
@@ -839,72 +865,73 @@ final class RowFrames {
 @Observable
 final class PullMetrics {
     var distance: CGFloat = 0
+    @ObservationIgnored var canTrigger = false
 }
 
+/// Only this overlay tracks the drag. Once released it settles into the space above the title.
 struct RefreshIndicator: View {
     let phase: RefreshPhase
     let metrics: PullMetrics
-
-    private var pull: CGFloat { metrics.distance }
-
-    /// Space the list keeps open above the header while refreshing.
-    static let reservedHeight: CGFloat = 52
-    private static let height: CGFloat = 40
-
-    private var progress: CGFloat { min(pull / DS.Size.refreshTrigger, 1) }
+    let reserved: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Group {
-            switch phase {
-            case .idle:
-                if pull > 4 {
-                    PMIconView(.sync, size: DS.Icon.label)
-                        .frame(width: Self.height, height: Self.height)
-                        .background(DS.Color.card, in: Circle())
-                        .overlay { Circle().strokeBorder(DS.Color.line, lineWidth: DS.Border.hairline) }
-                        .opacity(progress)
-                        .scaleEffect(0.6 + 0.4 * progress)
-                        .offset(y: max(pull / 2 - Self.height / 2, 0))
-                }
-            case .refreshing, .done, .offline, .failed:
-                // One capsule for the whole refresh: the spinner blurs into the result icon (which
-                // pulses on success) and the words cross-fade, instead of a second capsule cutting in.
-                capsule {
-                    ZStack {
-                        if phase == .refreshing {
-                            ProgressView()
-                                .tint(DS.Color.ink)
-                                .transition(.blurReplace)
-                        } else {
-                            GlyphView(phase == .done ? .sf("checkmark") : phase == .offline ? .pm(.offline) : .sf("exclamationmark"), size: DS.Icon.label, weight: .bold)
-                                .foregroundStyle(phase == .done ? DS.Color.primary : DS.Color.muted)
-                                .successPulse(phase == .done)
-                                .transition(.blurReplace)
-                        }
-                    }
-                    Text(phase == .refreshing ? "Checking all accounts" : phase.message)
+        let pull = metrics.distance
+        let progress = min(pull / DS.Size.refreshTrigger, 1)
+        let idle = phase == .idle
+        let space = reserved ? DS.Letter.refreshSpace : 0
+        if !idle || pull > DS.Space.tight {
+            HStack(spacing: DS.Space.rowGap) {
+                symbol(progress: progress)
+                    .frame(width: DS.Letter.size, height: DS.Letter.size)
+                    .successPulse(phase == .done)
+                if !idle {
+                    Text(phase.message)
+                        .textStyle(DS.TextStyle.label.weight(.bold))
+                        .lineLimit(1)
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                         .contentTransition(.opacity)
+                        .padding(.trailing, DS.Space.s8)
+                        .transition(.opacity)
                 }
             }
+            .foregroundStyle(DS.Color.ink)
+            .padding(.horizontal, DS.Space.s8)
+            .frame(height: DS.Letter.capsuleHeight)
+            .background(DS.Color.card, in: Capsule())
+            .overlay { Capsule().strokeBorder(DS.Color.line, lineWidth: DS.Border.hairline) }
+            .padding(.horizontal, DS.Space.screenH)
+            .animation(reduceMotion ? DS.Motion.reduced : DS.Motion.quick, value: phase)
+            .opacity(idle ? progress : 1)
+            .scaleEffect(idle && !reduceMotion ? progress : 1)
+            .offset(y: (space + DS.Space.topInset - DS.Letter.capsuleHeight - pull) / 2)
+            .animation(DS.Motion.resolve(DS.Motion.standard, reduceMotion: reduceMotion), value: reserved)
+            .transition(reduceMotion ? .opacity : .asymmetric(
+                insertion: .opacity,
+                removal: .offset(y: -DS.Letter.refreshSpace).combined(with: .opacity)
+            ))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
-        .animation(DS.Motion.iconSwap, value: phase)
-        .foregroundStyle(DS.Color.ink)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 
-    private func capsule<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        HStack(spacing: DS.Space.rowGap) {
-            content()
+    @ViewBuilder
+    private func symbol(progress: CGFloat) -> some View {
+        switch phase {
+        case .idle:
+            PaperLetter(lift: reduceMotion ? 1 : progress, delivered: false)
+        case .refreshing where !reduceMotion:
+            PhaseAnimator([false, true]) { raised in
+                PaperLetter(lift: raised ? 1 : DS.Letter.peek, delivered: false)
+                    .rotationEffect(.degrees(raised ? DS.Letter.tilt : -DS.Letter.tilt))
+            } animation: { _ in DS.Letter.bounce }
+        case .refreshing, .done:
+            PaperLetter(lift: 1, delivered: phase == .done)
+        case .offline, .unreachable, .failed:
+            GlyphView(phase == .failed ? .sf("exclamationmark") : .pm(.offline),
+                      size: DS.Icon.button, pmSize: DS.Icon.bar, weight: .bold)
+                .foregroundStyle(DS.Color.muted)
         }
-        .textStyle(DS.TextStyle.label.weight(.bold))
-        .padding(.horizontal, DS.Space.rowPadH)
-        .frame(height: Self.height)
-        .background(DS.Color.card, in: Capsule())
-        .overlay { Capsule().strokeBorder(DS.Color.line, lineWidth: DS.Border.hairline) }
-        .padding(.top, DS.Space.topInset)
-        .offset(y: pull)
-        .transition(.opacity)
     }
 }
 

@@ -168,6 +168,7 @@ extension MailStore {
     private static func message(for error: Error, folder: String) -> String {
         switch (error as? APIError)?.kind {
         case .offline: "You're offline. \(folder) loads when you're back."
+        case .unreachable: "Can't reach the server. \(folder) loads when it answers."
         case .needsReauth: "Sign in to this account again to see \(folder)."
         default: "Couldn't load \(folder)."
         }

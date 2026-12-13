@@ -265,6 +265,7 @@ enum DS {
         static let chip: CGFloat = 44
         static let fieldSearch: CGFloat = 50
         static let fieldAsk: CGFloat = 56
+        static let questionWidth: CGFloat = 290
         static let fieldReply: CGFloat = 60
         static let buttonL: CGFloat = 56
         static let buttonM: CGFloat = 48
@@ -354,6 +355,7 @@ enum DS {
         /// Press-down feedback: starts the moment a finger lands.
         static let tap = Animation.spring(response: 0.16, dampingFraction: 0.8)
         static let tapScale: CGFloat = 0.97
+        static let pressedOpacity = 0.72
         static let quick = Animation.spring(response: 0.25, dampingFraction: 0.9)
         static let standard = Animation.spring(response: 0.32, dampingFraction: 0.86)
         static let emphasis = Animation.spring(response: 0.35, dampingFraction: 0.7)
@@ -509,8 +511,8 @@ enum DS {
         static let copyFade = Animation.easeOut(duration: 0.12)
         /// The tray growing out of the filter button and folding back into it: no overshoot, so the
         /// fold lands on the button and stops there. Quicker once it's been used a couple of times (C11).
-        static let morph = Animation.smooth(duration: 0.42)
-        static let morphFrequent = Animation.smooth(duration: 0.32)
+        static let morph = Animation.smooth(duration: 0.35)
+        static let morphFrequent = Animation.smooth(duration: 0.24)
     }
 
     /// Shelf widgets (C3): the drawn parts of the signature widgets.

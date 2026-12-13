@@ -6,6 +6,7 @@ struct AskView: View {
     @Environment(Router.self) private var router
     @Environment(UndoCenter.self) private var toasts
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var input = ""
     @State private var pendingQuestion: String?
     @FocusState private var inputFocused: Bool
@@ -18,12 +19,16 @@ struct AskView: View {
                 VStack(alignment: .leading, spacing: DS.Space.stack) {
                     TabTitle(title: "Ask", subline: "your inbox anything, or just search") {
                         if !store.askTurns.isEmpty {
-                            Button("Clear") {
+                            Button {
                                 withAnimation(DS.Motion.quick) { store.askTurns.removeAll() }
+                            } label: {
+                                Text("Clear")
+                                    .textStyle(DS.TextStyle.label.weight(.extraBold))
+                                    .foregroundStyle(DS.Color.link)
+                                    .frame(minWidth: DS.Size.minHit, minHeight: DS.Size.minHit)
+                                    .contentShape(Rectangle())
                             }
-                            .font(DS.Font.bitter(14, .extraBold, relativeTo: .subheadline))
-                            .foregroundStyle(DS.Color.link)
-                            .frame(minHeight: DS.Size.minHit)
+                            .buttonStyle(PressableStyle())
                         }
                     }
 
@@ -40,7 +45,7 @@ struct AskView: View {
 
                     if showsExamples {
                         AskExamplesCard(onPick: pick)
-                            .transition(.opacity.combined(with: .offset(y: DS.Space.s8)))
+                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: DS.Space.s8)))
                     } else {
                         tryAsking
                     }
@@ -78,15 +83,16 @@ struct AskView: View {
                 HStack(spacing: DS.Space.s8) {
                     if inputFocused {
                         collapseButton
-                            .transition(.scale(scale: 0.6).combined(with: .opacity))
+                            .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
                     }
                     askInput
                 }
                     .padding(.horizontal, DS.Space.rowPadH)
                     .padding(.bottom, inputFocused ? DS.Space.rowGap : DS.Size.barItem + DS.Space.inner)
             }
-            .animation(DS.Motion.standard, value: inputFocused)
+            .animation(DS.Motion.resolve(DS.Motion.standard, reduceMotion: reduceMotion), value: inputFocused)
         }
+        .onChange(of: inputFocused) { router.askInputFocused = inputFocused }
         .onChange(of: router.askFocusRequest) {
             guard router.tab == .ask else { return }
             inputFocused = true
@@ -166,7 +172,7 @@ struct AskView: View {
             TextField(text: $input) {
                 Text("Ask or search…").foregroundStyle(DS.Color.muted)
             }
-                .font(DS.Font.bitter(16, .regular))
+                .font(DS.TextStyle.bodyL.font)
                 .foregroundStyle(DS.Color.ink)
                 .focused($inputFocused)
                 .submitLabel(.search)
@@ -283,13 +289,12 @@ private struct QuestionBubble: View {
 
     var body: some View {
         Text(text)
-            .font(DS.Font.bitter(16, .semibold))
-            .lineHeight(.multiple(factor: 1.4))
+            .textStyle(DS.TextStyle.bodyStrong.weight(.semibold))
             .foregroundStyle(DS.Color.bg)
             .padding(.vertical, DS.Space.s12)
             .padding(.horizontal, DS.Space.s16)
             .background(DS.Color.ink, in: .ds(DS.Radius.r24))
-            .frame(maxWidth: 324, alignment: .trailing)
+            .frame(maxWidth: DS.Size.questionWidth, alignment: .trailing)
             .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }
@@ -320,7 +325,7 @@ private struct AskResponseView: View {
             HStack(spacing: DS.Space.tight) {
                 PMIconView(.sparkle, size: DS.Icon.label)
                 Text(qa.sourceIDs.count == 1 ? "Answer from 1 email" : "Answer from \(qa.sourceIDs.count) emails")
-                    .font(DS.Font.bitter(13, .extraBold, relativeTo: .footnote))
+                    .textStyle(DS.TextStyle.caption.weight(.extraBold))
             }
             .foregroundStyle(DS.Color.link)
             Text(qa.answer)
@@ -358,7 +363,7 @@ private struct AskResponseView: View {
                 Avatar(initials: mail.initials, email: mail.fromEmail, diameter: DS.Size.avatarChip)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(mail.subject)
-                        .font(DS.Font.bitter(14, .extraBold, relativeTo: .subheadline))
+                        .textStyle(DS.TextStyle.label.weight(.extraBold))
                         .lineLimit(1)
                     Text(meta)
                         .textStyle(.caption)
@@ -375,7 +380,8 @@ private struct AskResponseView: View {
             .padding(.horizontal, DS.Space.inner)
             .background(DS.Color.sunkenSoft, in: .ds(DS.Radius.r22))
         }
-        .buttonStyle(PressableStyle(scale: 0.98))
+        .buttonStyle(PressableStyle(scale: 0.98) { store.sync?.prefetchBody(mail.id, urgent: true) })
+        .onAppear { store.sync?.prefetchBody(mail.id) }
         .accessibilityLabel("Source: \(mail.subject), \(meta)")
     }
 
@@ -408,7 +414,7 @@ private struct AskResponseView: View {
     }
 
     private func resultsList(title: String, ids: [String]) -> some View {
-        let mails = ids.compactMap { store.mail(id: $0) }
+        let mails = store.messages(inOrder: ids)
         return VStack(alignment: .leading, spacing: DS.Space.rowGap) {
             GroupLabel(title: LocalizedStringKey(title))
             mailRows(mails)
@@ -434,8 +440,10 @@ private struct AskResponseView: View {
 
     private func mailRows(_ mails: [Mail]) -> some View {
         let ids = mails.map(\.id)
-        return ForEach(mails) { mail in
-            MailListRow(mail: mail, context: ids)
+        return LazyVStack(spacing: DS.Space.rowGap) {
+            ForEach(mails) { mail in
+                MailListRow(mail: mail, context: ids, zoomPrefix: "ask-\(turn.id)")
+            }
         }
     }
 }
@@ -452,7 +460,7 @@ private struct AnswerSkeleton: View {
             block(width: 180, height: 14)
             block(width: nil, height: 60, radius: DS.Radius.r22)
         }
-        .padding(DS.Space.cardPadAnswer)
+        .padding(DS.Space.cardPadHero)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(DS.Color.card, in: .ds(DS.Radius.r30))
         .shimmer()

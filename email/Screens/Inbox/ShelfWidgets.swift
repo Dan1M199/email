@@ -50,7 +50,8 @@ struct NewSinceWidget: View {
     }
 
     var body: some View {
-        let fresh = store.inboxMails.filter { $0.receivedAt > since }.sorted { $0.receivedAt > $1.receivedAt }
+        let cutoff = since
+        let fresh = store.inboxMails.filter { $0.receivedAt > cutoff }.sorted { $0.receivedAt > $1.receivedAt }
         var seen = Set<String>()
         let senders = fresh.filter { seen.insert($0.fromEmail).inserted }.prefix(DS.Widget.miniAvatarMax)
         WidgetCard(fill: fill, height: height) {

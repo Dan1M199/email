@@ -71,6 +71,8 @@ final class Router {
 
     /// Bumped to ask a screen to do something once (focus the Ask field, scroll to top).
     var askFocusRequest = 0
+    /// Hardware keyboards may focus the field without showing an onscreen keyboard.
+    var askInputFocused = false
     var scrollToTopRequest = 0
     private var reTapCount = 0
 

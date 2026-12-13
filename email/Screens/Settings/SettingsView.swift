@@ -17,6 +17,9 @@ struct SettingsView: View {
     @AppStorage(Prefs.aiSorting) private var aiSorting = true
     @AppStorage(Prefs.dropNudge) private var dropNudge = DropNudge.seven
 
+    @State private var showsServer = false
+    @State private var serverText = ""
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: DS.Space.section) {
@@ -62,7 +65,11 @@ struct SettingsView: View {
                 SettingsGroup(label: "Developer") {
                     SettingsRow(title: "Components") { router.push(.components) }
                     if let session, let sync = store.sync {
+                        #if DEBUG
+                        SettingsRow(title: "Server", value: LocalizedStringKey(session.serverURL.host() ?? ""), showsChevron: false, action: { editServer(session) }) { EmptyView() }
+                        #else
                         SettingsRow(title: "Server", value: LocalizedStringKey(session.serverURL.host() ?? ""), showsChevron: false, action: {}) { EmptyView() }
+                        #endif
                         SettingsRow(title: "Sync now", value: sync.isSyncing ? "Syncing…" : nil, showsChevron: false, action: syncNow) { EmptyView() }
                         SettingsRow(title: "Sign out", titleColor: DS.Color.link, showsChevron: false, action: session.signOut) { EmptyView() }
                     }
@@ -74,7 +81,37 @@ struct SettingsView: View {
         }
         .scrollIndicators(.hidden)
         .background(DS.Color.bg)
+        #if DEBUG
+        // TODO(spec): no mockup; a system alert with a field (HIG), like New label in the Move sheet.
+        .alert("Server", isPresented: $showsServer) {
+            TextField("https://…", text: $serverText)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("Cancel", role: .cancel) {}
+            Button("Change") { changeServer() }
+        } message: {
+            Text("The backend's address, like a new tunnel URL. Changing it signs you out, so you can sign in on the new server.")
+        }
+        #endif
     }
+
+    #if DEBUG
+    private func editServer(_ session: AppSession) {
+        serverText = session.serverURL.absoluteString
+        showsServer = true
+    }
+
+    /// A new address signs out (AppSession.setServer); the sign-in screen opens with it filled in.
+    private func changeServer() {
+        guard let session else { return }
+        guard let url = AppSession.serverURL(from: serverText) else {
+            toasts.showError("Enter an address like https://example.trycloudflare.com")
+            return
+        }
+        session.setServer(url)
+    }
+    #endif
 
     private func clearAskHistory() {
         let previous = store.askTurns
@@ -92,6 +129,7 @@ struct SettingsView: View {
             switch await sync.refresh() {
             case .updated: toasts.show("Updated just now")
             case .offline: toasts.show("You're offline")
+            case .unreachable: toasts.showError("Can't reach the server")
             case .failed:
                 toasts.showError("Couldn't update")
             }
