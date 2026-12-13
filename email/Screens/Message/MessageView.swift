@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// The email as it was sent, under floating chrome (B5 Message, C5): a header pill at the top that
-/// expands into a details card, and an action bar at the bottom. At rest the email sits slightly inset
-/// with barely rounded corners; scrolling grows it to the screen edges.
+/// The header expands in the layout above the email. The first swipe opens the paper
+/// edge to edge, leaving the next gesture to scroll the original web content (B5, C5).
 struct MessageView: View {
     let context: [String]
     private let prefill: String?
@@ -12,20 +11,32 @@ struct MessageView: View {
     @Environment(UndoCenter.self) private var toasts
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var currentID: String
     /// Set when this screen pops itself, so the missing-message fallback doesn't dismiss twice.
     @State private var isLeaving = false
-    @State private var isExpanded = false
+    private enum Presentation { case standard, details, reading }
+
+    @State private var presentation = Presentation.standard
+    @State private var keepFullWidth = false
+    private var isExpanded: Bool { presentation == .details }
+    private var isReading: Bool { presentation == .reading }
     @State private var safariURL: IdentifiedURL?
-    @State private var screenWidth: CGFloat = 0
-    /// Written on every scroll frame; only the grow-to-edge modifier reads it.
+    @State private var viewport: CGSize = .zero
+    @State private var detailsHeight: CGFloat?
+    private var screenWidth: CGFloat { viewport.width }
+
+    private var availableDetailsHeight: CGFloat {
+        let chrome = DS.Message.pillTop + DS.Message.pillHeight + DS.Message.chromeGap + DS.Message.barHeight
+        let remaining = max(0, viewport.height - chrome)
+        return remaining - min(DS.Message.bodyPreview, remaining / 2)
+    }
+    /// Tracks the two drags without invalidating the entire view on each frame.
     @State private var scroll = MessageScroll()
-    @State private var position = ScrollPosition(edge: .top)
     @State private var didPrefill = false
     @State private var pageTick = 0
     @State private var endOfListTick = 0
-    @Namespace private var namespace
 
     /// The folder the list it was opened from shows (Archive in Trash means Restore).
     let folder: FolderRef
@@ -53,7 +64,7 @@ struct MessageView: View {
         }
         // Measured on the full-screen container, never on content sized from it.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { viewport = $0 }
         .fullScreenCover(item: $safariURL) { link in
             SafariView(url: link.url).ignoresSafeArea()
         }
@@ -62,39 +73,34 @@ struct MessageView: View {
     }
 
     private func content(_ mail: Mail) -> some View {
-        ScrollView {
-            EmailBodyView(mail: mail, width: screenWidth) { safariURL = IdentifiedURL(url: $0) }
-                .modifier(GrowToEdge(scroll: scroll, width: screenWidth, isEnabled: !reduceMotion))
-                .padding(.top, DS.Message.pillTop + DS.Message.pillHeight + DS.Message.chromeGap)
-                .padding(.bottom, DS.Message.barHeight + DS.Message.scrollEndGap)
-                .id(mail.id)
-                .transition(.opacity)
+        VStack(spacing: 0) {
+            if !isReading {
+                pill(mail)
+                    .layoutPriority(1)
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+            }
+            paper(mail)
         }
-        .scrollPosition($position)
-        .scrollIndicators(.hidden)
-        .scrollDisabled(isExpanded)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onScrollGeometryChange(for: CGFloat.self) { geometry in
-            geometry.contentOffset.y + geometry.contentInsets.top
-        } action: { _, offset in
-            scroll.offset = offset
-        }
-        .onScrollPhaseChange { old, new in
-            // Pull down past 100 pt at the top and let go: back to the list.
-            if new == .interacting { scroll.deepestPull = 0 }
-            if old == .interacting, new != .interacting, scroll.deepestPull >= DS.Message.pullToDismiss {
-                leave()
+        .overlay(alignment: .bottom) {
+            if !isReading && toasts.sendDeadline == nil {
+                actionBar(mail)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .overlay(alignment: .bottom) { actionBar(mail) }
-        .overlay(alignment: .top) { StatusBarShade(scroll: scroll) }
-        .overlay { scrim }
-        .overlay(alignment: .top) { pill(mail) }
-        .animation(DS.Motion.quick, value: currentID)
+        .accessibilityAction(named: isReading ? "Show message controls" : "Read full screen") {
+            setReading(!isReading)
+        }
+        .accessibilityAction(.escape) {
+            if presentation == .standard { leave() } else { setReading(false) }
+        }
+        .animation(DS.Motion.resolve(DS.Motion.quick, reduceMotion: reduceMotion), value: currentID)
         .onAppear { store.setUnread(mail.id, false) }
         .onChange(of: currentID) { _, id in
+            presentation = .standard
+            detailsHeight = nil
+            keepFullWidth = false
             store.setUnread(id, false)
-            position.scrollTo(edge: .top)
+            scroll.awayFromTop = false
         }
         .task {
             // Opened via Reply (long-press menu, Drop, Ask): open the compose sheet once the push settles.
@@ -105,19 +111,49 @@ struct MessageView: View {
         }
     }
 
+    private func paper(_ mail: Mail) -> some View {
+        ReaderScroll(
+            mail: mail, store: store, width: screenWidth, reading: isReading,
+            inset: !isReading && !keepFullWidth && !reduceMotion,
+            metrics: scroll, enter: { setReading(true) }, reveal: { setReading(false) },
+            leave: leave, open: { safariURL = IdentifiedURL(url: $0) }
+        )
+        .id(mail.id)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+        .background {
+            if isReading {
+                DS.Color.emailPaper.ignoresSafeArea(edges: colorScheme == .dark ? .bottom : .vertical)
+            }
+        }
+    }
+
+    private func setReading(_ reading: Bool) {
+        withAnimation(DS.Motion.resolve(DS.Motion.standard, reduceMotion: reduceMotion)) {
+            // Scaling a long page around its top would move the current paragraph off screen.
+            keepFullWidth = !reading && scroll.awayFromTop
+            presentation = reading ? .reading : .standard
+        }
+    }
+
     // MARK: - Header pill
 
     private func pill(_ mail: Mail) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             headerRow(mail)
-            if isExpanded {
-                ViewThatFits(in: .vertical) {
-                    details(mail)
-                    ScrollView { details(mail) }
-                        .scrollIndicators(.hidden)
-                }
-                .transition(.opacity)
+            // Measure at the final width while folded, so the first expansion has
+            // one target height and never animates through the maximum height.
+            ScrollView {
+                details(mail)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { detailsHeight = $0 }
             }
+            .id(mail.id)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: isExpanded ? min(detailsHeight ?? 0, availableDetailsHeight) : 0)
+            .clipped()
+            .opacity(isExpanded ? 1 : 0)
+            .allowsHitTesting(isExpanded)
+            .accessibilityHidden(!isExpanded)
         }
         .padding(DS.Message.pillPadding)
         .background { pillBackground }
@@ -141,25 +177,15 @@ struct MessageView: View {
         )
         .padding(.horizontal, DS.Message.chromeSide)
         .padding(.top, DS.Message.pillTop)
-        .padding(.bottom, DS.Message.barHeight + DS.Message.chromeGap)
+        .padding(.bottom, DS.Message.chromeGap)
     }
 
-    @ViewBuilder
+    // Keep a single fill and stroke attached to the moving edge, even on a reversed tap.
     private var pillBackground: some View {
-        if isExpanded {
-            RoundedRectangle(cornerRadius: DS.Radius.r30, style: .continuous)
-                .fill(DS.Color.card)
-                .overlay {
-                    RoundedRectangle(cornerRadius: DS.Radius.r30, style: .continuous)
-                        .strokeBorder(DS.Color.line, lineWidth: DS.Border.hairline)
-                }
-                .matchedGeometryEffect(id: "pill", in: namespace)
-        } else {
-            Capsule()
-                .fill(DS.Color.card)
-                .overlay { Capsule().strokeBorder(DS.Color.line, lineWidth: DS.Border.hairline) }
-                .matchedGeometryEffect(id: "pill", in: namespace)
-        }
+        let radius = isExpanded ? DS.Radius.r30 : DS.Message.pillHeight / 2
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return shape.fill(DS.Color.card)
+            .overlay { shape.strokeBorder(DS.Color.line, lineWidth: DS.Border.hairline) }
     }
 
     private func headerRow(_ mail: Mail) -> some View {
@@ -185,9 +211,11 @@ struct MessageView: View {
                         Text(mail.fromName)
                             .textStyle(DS.TextStyle.body.weight(.extraBold))
                             .foregroundStyle(DS.Color.ink)
-                        Text(mail.subject)
-                            .textStyle(DS.TextStyle.caption.weight(.medium))
-                            .foregroundStyle(DS.Color.muted)
+                        if !isExpanded {
+                            Text(mail.subject)
+                                .textStyle(DS.TextStyle.caption.weight(.medium))
+                                .foregroundStyle(DS.Color.muted)
+                        }
                     }
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -196,6 +224,7 @@ struct MessageView: View {
                         .font(.system(size: DS.Icon.button, weight: .bold))
                         .foregroundStyle(DS.Color.ink)
                         .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                        .animation(reduceMotion ? nil : DS.Message.pillMorph, value: isExpanded)
                         .frame(width: DS.Size.iconButton, height: DS.Size.iconButton)
                         .background(DS.Color.bg, in: Circle())
                 }
@@ -207,8 +236,20 @@ struct MessageView: View {
             .accessibilityAddTraits(isExpanded ? .isSelected : [])
             .accessibilityAction(named: "Next message") { page(by: 1) }
             .accessibilityAction(named: "Previous message") { page(by: -1) }
+
+            Button {
+                router.path.removeAll()
+                router.openAsk(focus: true)
+            } label: {
+                PMIconView(.ask, size: DS.Icon.bar)
+                    .foregroundStyle(DS.Color.ink)
+                    .frame(width: DS.Size.iconButton, height: DS.Size.iconButton)
+                    .background(DS.Color.bg, in: Circle())
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityLabel("Search mail")
         }
-        .frame(height: DS.Message.pillHeight - 2 * DS.Message.pillPadding)
+        .frame(minHeight: DS.Message.pillHeight - 2 * DS.Message.pillPadding)
     }
 
     private func details(_ mail: Mail) -> some View {
@@ -230,8 +271,8 @@ struct MessageView: View {
                 }
                 Tag(title: store.accountName(id: mail.accountID), variant: .outline, logo: mail.account)
             }
-            if mail.summary != nil {
-                MessageSummaryCard(mail: mail, collapse: collapseDetails) { reply in
+            if let summary = mail.summary {
+                MessageSummaryCard(mail: mail, summary: summary, collapse: collapseDetails) { reply in
                     collapseDetails()
                     actions.replyInCompose(to: mail, body: reply)
                 }
@@ -240,6 +281,7 @@ struct MessageView: View {
         }
         .padding(.vertical, DS.Message.detailInsetV)
         .padding(.horizontal, DS.Message.detailInsetH)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func detailRow(_ label: LocalizedStringKey, _ value: String) -> some View {
@@ -255,18 +297,9 @@ struct MessageView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var scrim: some View {
-        DS.Color.scrim
-            .ignoresSafeArea()
-            .opacity(isExpanded ? 1 : 0)
-            .allowsHitTesting(isExpanded)
-            .onTapGesture(perform: collapseDetails)
-            .accessibilityHidden(true)
-    }
-
     private func toggleDetails() {
         withAnimation(reduceMotion ? DS.Motion.reduced : DS.Message.pillMorph) {
-            isExpanded.toggle()
+            presentation = isExpanded ? .standard : .details
         }
     }
 
@@ -292,6 +325,8 @@ struct MessageView: View {
                     PMIconView(.reply, size: DS.Icon.barAction)
                     Text("Reply")
                         .textStyle(.bodyStrong)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                 }
                 .foregroundStyle(DS.Color.onPrimary)
                 .frame(maxWidth: .infinity, minHeight: DS.Message.barHeight)
@@ -327,7 +362,7 @@ struct MessageView: View {
             .foregroundStyle(DS.Color.ink)
             // Archive ⇄ Restore / Not junk / Remove label as you page between folders: a blurred swap.
             .contentTransition(.symbolEffect(.replace))
-            .animation(DS.Motion.iconSwap, value: icon)
+            .animation(DS.Motion.resolve(DS.Motion.iconSwap, reduceMotion: reduceMotion), value: icon)
             .frame(width: DS.Message.barHeight, height: DS.Message.barHeight)
             .background(DS.Color.card, in: Circle())
             .overlay { Circle().strokeBorder(DS.Color.line, lineWidth: DS.Border.hairline) }
@@ -350,7 +385,7 @@ struct MessageView: View {
         }
         let next = nextID(after: mail.id, step: 1)
         guard let removed = store.remove(mail.id, as: action.removal) else { return }
-        isExpanded = false
+        presentation = .standard
         toasts.show(action.verb) {
             store.restore(removed)
             // Bring the restored message back on screen if we're still here.
@@ -364,7 +399,7 @@ struct MessageView: View {
     }
 
     private func advanceOrLeave() {
-        isExpanded = false
+        presentation = .standard
         if let next = nextID(after: currentID, step: 1) {
             currentID = next
         } else {
@@ -393,64 +428,214 @@ struct MessageView: View {
     }
 }
 
-// MARK: - Scroll-driven grow to edge
+// MARK: - Reading gestures
 
-/// Per-frame scroll values. Observed only by `GrowToEdge`, so scrolling never re-renders the screen.
-@Observable
-final class MessageScroll {
-    var offset: CGFloat = 0 {
-        didSet { if offset < 0 { deepestPull = max(deepestPull, -offset) } }
-    }
-    @ObservationIgnored var deepestPull: CGFloat = 0
-    @ObservationIgnored var pillDrag: CGFloat = 0
-
-    /// 0 at rest → 1 after 80 pt of scroll.
-    var progress: CGFloat {
-        min(max(offset / DS.Message.growDistance, 0), 1)
-    }
+private final class MessageScroll {
+    var awayFromTop = false
+    var pillDrag: CGFloat = 0
 }
 
-/// At rest the email is inset 14 pt with 10 pt continuous corners and a hairline edge; all three follow
-/// the scroll to zero. Only the container is scaled and clipped (never re-laid out or re-zoomed), so the
-/// web view keeps its size and the effect runs at the display's frame rate.
-private struct GrowToEdge: ViewModifier {
-    let scroll: MessageScroll
+/// One scroll view owns pinch, pan and momentum. The fitted web document never
+/// changes width during a gesture. UIKit keeps the pinch centroid anchored.
+private struct ReaderScroll: UIViewControllerRepresentable {
+    let mail: Mail
+    let store: MailStore
     let width: CGFloat
-    let isEnabled: Bool
+    let reading: Bool
+    let inset: Bool
+    let metrics: MessageScroll
+    let enter: () -> Void
+    let reveal: () -> Void
+    let leave: () -> Void
+    let open: (URL) -> Void
 
-    func body(content: Content) -> some View {
-        let rest = isEnabled ? 1 - scroll.progress : 0
-        let inset = DS.Message.emailInset * rest
-        let shape = RoundedRectangle(cornerRadius: DS.Message.emailRadius * rest, style: .continuous)
-        content
-            .clipShape(shape)
-            .overlay {
-                shape.strokeBorder(DS.Color.line.opacity(rest), lineWidth: DS.Border.hairline)
-            }
-            .scaleEffect(width > 0 ? (width - 2 * inset) / width : 1, anchor: .top)
+    func makeUIViewController(context: Context) -> Controller {
+        Controller(self)
     }
-}
 
-/// In Night the status bar text is light, and an email scrolled under it is usually white. A `bg`
-/// shade fades in behind the status bar as the email reaches the top, so the clock stays readable.
-private struct StatusBarShade: View {
-    let scroll: MessageScroll
-    @Environment(\.colorScheme) private var colorScheme
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.update(self)
+    }
 
-    var body: some View {
-        Color.clear
-            .frame(height: DS.Message.pillTop)
-            .background(alignment: .bottom) {
-                // Solid behind the status bar itself, fading out only below it.
-                LinearGradient(
-                    stops: [.init(color: DS.Color.bg, location: 0), .init(color: DS.Color.bg, location: 0.75), .init(color: DS.Color.bg.opacity(0), location: 1)],
-                    startPoint: .top, endPoint: .bottom
+    final class Controller: UIViewController, UIScrollViewDelegate, UIGestureRecognizerDelegate {
+        private var reader: ReaderScroll
+        private let scroller = UIScrollView()
+        private let page = UIHostingController(rootView: AnyView(EmptyView()))
+        private var height = DS.Message.placeholderHeight
+        private var pull: CGFloat = 0
+        private var beganAtTop = false
+        private var startingScale: CGFloat = 1
+        private var pinchAnchor = CGPoint.zero
+
+        init(_ reader: ReaderScroll) {
+            self.reader = reader
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func loadView() {
+            view = scroller
+            scroller.delegate = self
+            scroller.contentInsetAdjustmentBehavior = .never
+            scroller.alwaysBounceVertical = true
+            scroller.maximumZoomScale = DS.Message.maximumZoom
+            // WebKit can re-enable its internal pinch recognizer after fitting.
+            // Use one viewport pinch and keep one-finger pans independent.
+            scroller.pinchGestureRecognizer?.isEnabled = false
+            scroller.panGestureRecognizer.maximumNumberOfTouches = 1
+            let pinch = UIPinchGestureRecognizer(target: self, action: #selector(zoomPage))
+            pinch.delegate = self
+            scroller.addGestureRecognizer(pinch)
+            scroller.showsVerticalScrollIndicator = false
+            scroller.showsHorizontalScrollIndicator = false
+            addChild(page)
+            page.safeAreaRegions = []
+            page.view.backgroundColor = .clear
+            scroller.addSubview(page.view)
+            page.didMove(toParent: self)
+            let swipe = UIPanGestureRecognizer(target: self, action: #selector(beginReading))
+            swipe.maximumNumberOfTouches = 1
+            swipe.delegate = self
+            scroller.addGestureRecognizer(swipe)
+            scroller.panGestureRecognizer.require(toFail: swipe)
+            let tap = UITapGestureRecognizer(target: self, action: #selector(showControls))
+            tap.cancelsTouchesInView = false
+            tap.delegate = self
+            scroller.addGestureRecognizer(tap)
+            render()
+        }
+
+        func update(_ value: ReaderScroll) {
+            let resized = reader.width != value.width
+            let redraw = resized || reader.inset != value.inset
+            reader = value
+            guard isViewLoaded else { return }
+            if resized { scroller.zoomScale = 1 }
+            if redraw { render() }
+            updateInsets()
+        }
+
+        private func render() {
+            let width = reader.width
+            guard width > 0 else { return }
+            let inset = reader.inset
+            let shape = RoundedRectangle(cornerRadius: inset ? DS.Message.emailRadius : 0, style: .continuous)
+            page.rootView = AnyView(
+                EmailBodyView(mail: reader.mail, width: width, onOpenLink: reader.open)
+                    .environment(reader.store)
+                    .clipShape(shape)
+                    .overlay { shape.strokeBorder(DS.Color.line.opacity(inset ? 1 : 0), lineWidth: DS.Border.hairline) }
+                    .scaleEffect(inset ? (width - 2 * DS.Message.emailInset) / width : 1, anchor: .top)
+                    .animation(DS.Motion.standard, value: inset)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak self] height in
+                        guard let self, height > 0, self.height != height else { return }
+                        self.height = height
+                        self.layoutPage()
+                    }
+            )
+            layoutPage()
+            updateInsets()
+        }
+
+        private func layoutPage() {
+            guard !scroller.isZooming else { return }
+            let size = CGSize(width: reader.width, height: height)
+            // UIScrollView already updates the zoomed frame. Re-centering it
+            // after every pinch loses the finger anchor on long messages.
+            guard page.view.bounds.size != size else { return }
+            page.view.bounds.size = size
+            let scaled = CGSize(width: size.width * scroller.zoomScale, height: size.height * scroller.zoomScale)
+            page.view.center = CGPoint(x: scaled.width / 2, y: scaled.height / 2)
+            scroller.contentSize = scaled
+        }
+
+        private func updateInsets() {
+            let bottom = reader.reading ? 0 : DS.Message.barHeight + DS.Message.scrollEndGap
+            if scroller.contentInset.bottom != bottom { scroller.contentInset.bottom = bottom }
+        }
+
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? { page.view }
+
+        func gestureRecognizer(_ gesture: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            gesture is UIPinchGestureRecognizer && other is UIPinchGestureRecognizer
+        }
+
+        @objc private func zoomPage(_ pinch: UIPinchGestureRecognizer) {
+            switch pinch.state {
+            case .began:
+                startingScale = scroller.zoomScale
+                pinchAnchor = pinch.location(in: page.view)
+            case .changed:
+                // Work in the viewport, independent of SwiftUI layout and the
+                // document's CSS zoom. The point between the fingers stays put.
+                let point = pinch.location(in: scroller)
+                let center = CGPoint(x: point.x - scroller.contentOffset.x, y: point.y - scroller.contentOffset.y)
+                let scale = min(DS.Message.maximumZoom, max(1, startingScale * pinch.scale))
+                scroller.zoomScale = scale
+                let maxX = max(0, reader.width * scale - scroller.bounds.width)
+                let maxY = max(0, height * scale + scroller.contentInset.bottom - scroller.bounds.height)
+                scroller.contentOffset = CGPoint(
+                    x: min(maxX, max(0, pinchAnchor.x * scale - center.x)),
+                    y: min(maxY, max(0, pinchAnchor.y * scale - center.y))
                 )
-                    .ignoresSafeArea(edges: .top)
+            default:
+                updatePosition()
             }
-            .opacity(colorScheme == .dark ? scroll.progress : 0)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        }
+
+        private func updatePosition() {
+            reader.metrics.awayFromTop = scroller.contentOffset.y >= DS.Message.emailInset || scroller.zoomScale > 1
+        }
+
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            if gesture is UIPinchGestureRecognizer { return reader.width > 0 }
+            if gesture is UITapGestureRecognizer { return reader.reading && !scroller.isZooming }
+            guard !reader.reading, scroller.zoomScale == 1, !scroller.isZooming,
+                  let pan = gesture as? UIPanGestureRecognizer else { return false }
+            let v = pan.velocity(in: scroller)
+            return -v.y > abs(v.x)
+        }
+
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            gesture is UITapGestureRecognizer && other is UITapGestureRecognizer
+        }
+
+        @objc private func beginReading(_ pan: UIPanGestureRecognizer) {
+            guard pan.state == .began else { return }
+            updatePosition()
+            reader.enter()
+        }
+
+        @objc private func showControls() {
+            updatePosition()
+            reader.reveal()
+        }
+
+        func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+            pull = 0
+            beganAtTop = scrollView.contentOffset.y <= 0
+        }
+
+        func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            guard scrollView.isDragging else { return }
+            pull = max(pull, -scrollView.contentOffset.y)
+        }
+
+        func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint,
+                                       targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+            guard scrollView.zoomScale == 1, scrollView.panGestureRecognizer.state != .cancelled else { return }
+            let delta = scrollView.panGestureRecognizer.translation(in: scrollView)
+            if reader.reading, delta.y >= DS.Message.revealControls, delta.y > abs(delta.x) {
+                // A reverse swipe anywhere restores the controls. Never pop the
+                // message on that same swipe, even when a short page bounces.
+                updatePosition()
+                reader.reveal()
+            } else if !reader.reading, beganAtTop, pull >= DS.Message.pullToDismiss {
+                reader.leave()
+            }
+        }
     }
 }
 
@@ -460,6 +645,7 @@ private struct StatusBarShade: View {
 /// Unsubscribe and Archive all; personal mail offers its suggested replies.
 private struct MessageSummaryCard: View {
     let mail: Mail
+    let summary: String
     var collapse: () -> Void
     var onReply: (String) -> Void
 
@@ -467,7 +653,6 @@ private struct MessageSummaryCard: View {
     @Environment(Router.self) private var router
     @Environment(UndoCenter.self) private var undo
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isLoaded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Message.summarySpacing) {
@@ -476,40 +661,15 @@ private struct MessageSummaryCard: View {
                 Text("Summary")
                     .textStyle(.cardTitle)
             }
-            if isLoaded, let summary = mail.summary {
-                Text(summary)
-                    .textStyle(DS.TextStyle.body.weight(.medium).size(15, lineHeight: 22.5))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .transition(.opacity)
-                buttons
-            } else {
-                skeleton
-            }
+            Text(summary)
+                .textStyle(DS.TextStyle.body.weight(.medium).size(15, lineHeight: 22.5))
+                .fixedSize(horizontal: false, vertical: true)
+            buttons
         }
         .foregroundStyle(DS.Color.onPrimary)
         .padding(DS.Message.summaryPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(DS.Color.primary, in: .ds(DS.Radius.r24))
-        .animation(DS.Motion.quick, value: isLoaded)
-        .task(id: mail.id) {
-            // TODO(spec): M5 fetches the summary from the backend; the mock already has it.
-            try? await Task.sleep(for: .milliseconds(300))
-            isLoaded = true
-        }
-    }
-
-    private var skeleton: some View {
-        VStack(alignment: .leading, spacing: DS.Space.rowGap) {
-            ForEach([1.0, 0.92, 0.6], id: \.self) { fraction in
-                Capsule()
-                    .fill(DS.Color.onPrimarySoft)
-                    .frame(height: 12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .scaleEffect(x: fraction, anchor: .leading)
-            }
-        }
-        .padding(.vertical, DS.Space.s4)
-        .accessibilityLabel("Loading summary")
     }
 
     @ViewBuilder

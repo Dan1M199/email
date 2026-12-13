@@ -17,8 +17,6 @@ nonisolated struct ComposeDraft: Codable, Equatable, Identifiable {
     var toList: [Recipient] = []
     var ccList: [Recipient] = []
     var bccList: [Recipient] = []
-    /// Cc and Bcc show as their own rows (tapped open, or a reply all with Cc'd people).
-    var showsCcBcc = false
     var subject = ""
     /// The body as an archived NSAttributedString (formatting, signature and expanded quote included).
     var bodyArchive: Data?

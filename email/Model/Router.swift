@@ -4,9 +4,9 @@ import Observation
 /// Pushed destinations. One NavigationStack serves every tab; the bottom bar hides while anything is pushed.
 enum Route: Hashable {
     /// `context` is the list the message was opened from, so Archive/Delete can move to the next one.
-    /// `zoomSource` is the row's transition ID when the row card should expand into the page (C4.1).
     /// `folder` is the folder the list shows, so the Message view's Archive and Delete mean the same.
-    case message(id: String, context: [String], prefill: String? = nil, zoomSource: String? = nil, folder: FolderRef = .inbox)
+    case message(id: String, context: [String], prefill: String? = nil, folder: FolderRef = .inbox)
+    case inboxReport(InboxReport.Kind)
     case cleanup
     case settings
     case settingsPage(SettingsPage)
@@ -82,9 +82,9 @@ final class Router {
         path.append(route)
     }
 
-    func openMessage(_ id: String, in context: [String], prefill: String? = nil, zoomSource: String? = nil, folder: FolderRef = .inbox) {
+    func openMessage(_ id: String, in context: [String], prefill: String? = nil, folder: FolderRef = .inbox) {
         openSwipeID = nil
-        path.append(.message(id: id, context: context.isEmpty ? [id] : context, prefill: prefill, zoomSource: zoomSource, folder: folder))
+        path.append(.message(id: id, context: context.isEmpty ? [id] : context, prefill: prefill, folder: folder))
     }
 
     func beginSelection(with id: String? = nil) {
@@ -154,6 +154,39 @@ final class UndoCenter {
     /// 5 s for single actions, 10 s for bulk actions (C11).
     static let single = Duration.seconds(5)
     static let bulk = Duration.seconds(10)
+
+    // Send has its own deadline. Ordinary toast replacement and backgrounding
+    // must never commit an outbound message early.
+    private(set) var sendDeadline: ContinuousClock.Instant?
+    private var cancelSend: (() -> Void)?
+    private var sendTask: Task<Void, Never>?
+
+    func holdSend(commit: @escaping () -> Void, undo: @escaping () -> Void) {
+        guard sendDeadline == nil else { return }
+        let deadline = ContinuousClock.now.advanced(by: Self.single)
+        sendDeadline = deadline
+        cancelSend = undo
+        AccessibilityNotification.Announcement("Sending in five seconds. Undo Send available.").post()
+        sendTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+            guard let self, self.sendDeadline == deadline else { return }
+            self.clearSend()
+            commit()
+        }
+    }
+
+    func undoSend() {
+        guard let cancelSend else { return }
+        sendTask?.cancel()
+        clearSend()
+        cancelSend()
+    }
+
+    private func clearSend() {
+        sendDeadline = nil
+        sendTask = nil
+        cancelSend = nil
+    }
 
     private(set) var current: Item?
     /// Bumped for a `.success` haptic that the root view plays (e.g. unsubscribe, C11).

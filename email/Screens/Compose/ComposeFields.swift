@@ -20,32 +20,19 @@ struct ComposeFieldsCard: View {
                 hint(model.draft.hasValidRecipient ? "Write a message or attach a file" : "Add a recipient")
             }
             rule
-            if model.draft.showsCcBcc {
+            if model.showsRecipientRow(.cc) {
                 recipientRow("Cc", field: .cc)
                 rule
+            }
+            if model.showsRecipientRow(.bcc) {
                 recipientRow("Bcc", field: .bcc)
-                rule
-            } else {
-                Button {
-                    withAnimation(DS.Compose.animation(reduceMotion: reduceMotion)) { model.draft.showsCcBcc = true }
-                    model.activeField = .cc
-                } label: {
-                    row("Cc, Bcc") {
-                        Text("Tap to add")
-                            .textStyle(DS.Compose.fieldText)
-                            .foregroundStyle(DS.Color.muted)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Add Cc or Bcc")
                 rule
             }
             row("Subject") {
                 TextField("", text: $model.draft.subject)
                     .textStyle(DS.Compose.fieldText)
                     .foregroundStyle(DS.Color.ink)
+                    .frame(minHeight: DS.Size.minHit)
                     .focused(focus, equals: .subject)
                     .submitLabel(.next)
                     .onSubmit { model.editor.focus() }
@@ -53,11 +40,11 @@ struct ComposeFieldsCard: View {
             }
         }
         .background {
-            RoundedRectangle(cornerRadius: DS.Compose.fieldsRadius, style: .continuous)
-                .fill(DS.Color.card)
+            let shape = RoundedRectangle(cornerRadius: DS.Compose.fieldsRadius, style: .continuous)
+            shape.fill(DS.Color.card)
+                .overlay { shape.strokeBorder(DS.Color.line, lineWidth: DS.Border.hairline) }
                 .matchedGeometryEffect(id: "fields", in: namespace)
         }
-        .overlay(RoundedRectangle(cornerRadius: DS.Compose.fieldsRadius, style: .continuous).strokeBorder(DS.Color.line, lineWidth: DS.Border.hairline))
         .onChange(of: model.draft.subject) { model.subjectChanged() }
     }
 
@@ -75,7 +62,6 @@ struct ComposeFieldsCard: View {
             content()
         }
         .padding(.horizontal, DS.Compose.rowPadH)
-        .padding(.vertical, DS.Compose.rowPadV)
         .frame(minHeight: DS.Compose.rowMinHeight)
     }
 
@@ -93,10 +79,37 @@ struct ComposeFieldsCard: View {
         VStack(spacing: 0) {
             row(label) {
                 RecipientTokens(model: model, field: field, focus: focus)
+                    .padding(.vertical, DS.Compose.rowPadV)
+                if field == .to {
+                    addFieldButton("Cc", field: .cc)
+                    addFieldButton("Bcc", field: .bcc)
+                }
             }
             if model.invalidFields.contains(field) {
                 hint("Check this address")
             }
+        }
+    }
+
+    @ViewBuilder
+    private func addFieldButton(_ title: LocalizedStringKey, field: ComposeModel.Field) -> some View {
+        if !model.showsRecipientRow(field) {
+            Button {
+                focus.wrappedValue = nil
+                withAnimation(DS.Compose.animation(reduceMotion: reduceMotion)) {
+                    model.commitAllTyping()
+                    model.activeField = field
+                }
+            } label: {
+                Text(title)
+                    .textStyle(DS.Compose.chipText)
+                    .foregroundStyle(DS.Color.link)
+                    .frame(minWidth: DS.Size.minHit, minHeight: DS.Size.minHit)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityLabel(field == .cc ? "Add Cc" : "Add Bcc")
+            .transition(.opacity)
         }
     }
 
@@ -166,12 +179,8 @@ private struct RecipientTokens: View {
                 onReturn: {
                     let text = model.typing[field] ?? ""
                     if text.isEmpty {
-                        if field == .cc {
-                            model.activeField = .bcc
-                        } else {
-                            model.activeField = nil
-                            focus.wrappedValue = .subject
-                        }
+                        model.activeField = nil
+                        focus.wrappedValue = .subject
                     } else {
                         model.commit(text, in: field)
                     }
@@ -269,10 +278,11 @@ private struct BackspaceField: UIViewRepresentable {
         if field.text != text { field.text = text }
         field.onEmptyBackspace = onEmptyBackspace
         context.coordinator.parent = self
+        let coordinator = context.coordinator
         if isFocused, !field.isFirstResponder {
-            DispatchQueue.main.async { if field.window != nil { field.becomeFirstResponder() } }
+            DispatchQueue.main.async { if coordinator.parent.isFocused, field.window != nil { field.becomeFirstResponder() } }
         } else if !isFocused, field.isFirstResponder {
-            DispatchQueue.main.async { field.resignFirstResponder() }
+            DispatchQueue.main.async { if !coordinator.parent.isFocused { field.resignFirstResponder() } }
         }
     }
 
@@ -321,10 +331,10 @@ struct ComposeSuggestions: View {
                 ForEach(Array(items.enumerated()), id: \.element.email) { index, suggestion in
                     if index > 0 {
                         Rectangle().fill(DS.Color.line).frame(height: DS.Compose.rule)
-                            .padding(.leading, DS.Compose.rowPadH + DS.Compose.suggestionAvatar + DS.Space.inner)
+                            .padding(.leading, DS.Compose.rowPadH + DS.Compose.labelWidth)
                     }
                     Button { model.pick(suggestion, for: field) } label: {
-                        HStack(spacing: DS.Space.s12) {
+                        HStack(spacing: DS.Compose.suggestionGap) {
                             Avatar(initials: suggestion.initials, email: suggestion.email, diameter: DS.Compose.suggestionAvatar,
                                    initialsSize: DS.Compose.suggestionInitials)
                             VStack(alignment: .leading, spacing: 0) {
@@ -382,13 +392,13 @@ struct ComposeSummaryPill: View {
                     .background(DS.Color.sunkenSoft, in: Circle())
             }
             .padding(.horizontal, DS.Compose.pillPad)
-            .frame(height: DS.Compose.pillHeight)
+            .frame(minHeight: DS.Compose.pillHeight)
             .background {
-                RoundedRectangle(cornerRadius: DS.Compose.pillRadius, style: .continuous)
-                    .fill(DS.Color.card)
+                let shape = RoundedRectangle(cornerRadius: DS.Compose.pillRadius, style: .continuous)
+                shape.fill(DS.Color.card)
+                    .overlay { shape.strokeBorder(DS.Color.line, lineWidth: DS.Border.hairline) }
                     .matchedGeometryEffect(id: "fields", in: namespace)
             }
-            .overlay(RoundedRectangle(cornerRadius: DS.Compose.pillRadius, style: .continuous).strokeBorder(DS.Color.line, lineWidth: DS.Border.hairline))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
@@ -398,7 +408,8 @@ struct ComposeSummaryPill: View {
 
     private func title(_ people: [Recipient]) -> String {
         guard let first = people.first else { return "No recipients" }
-        return people.count == 1 ? "To \(first.displayName)" : "To \(first.firstName) + \(people.count - 1)"
+        let field = !model.draft.toList.isEmpty ? "To" : (model.draft.ccList.isEmpty ? "Bcc" : "Cc")
+        return people.count == 1 ? "\(field) \(first.displayName)" : "\(field) \(first.firstName) + \(people.count - 1)"
     }
 
     @ViewBuilder

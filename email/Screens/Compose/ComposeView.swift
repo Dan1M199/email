@@ -12,6 +12,7 @@ struct ComposeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var model: ComposeModel?
+    @State private var sending = false
 
     var body: some View {
         Group {
@@ -65,41 +66,49 @@ struct ComposeView: View {
         }
     }
 
-    // MARK: Send: the cover slides down, "Sending… · Undo" for 5 s, then the backend sends (C7)
+    // MARK: Send after the independent five-second undo window (C7)
 
     private func send() {
-        guard let model else { return }
+        guard let model, !sending, toasts.sendDeadline == nil else { return }
         if model.ai == .pending { model.acceptAIDraft() }
         model.commitAllTyping()
         guard model.canSend else {
             withAnimation(DS.Compose.animation(reduceMotion: reduceMotion)) { model.showsRecipientHint = true }
             return
         }
+        sending = true
         model.stop()
         var draft = model.snapshot()
         draft.isOpen = false
         ComposeDraftStore.save(draft)
         router.composeDraft = ComposeDraft()
         dismiss()
-        guard let api = model.api else {
-            toasts.show("Preview data · email not sent")
-            return
+        let api = model.api
+        // Keep the exact tapped content, even if an in-flight draft save
+        // finishes during the countdown and supplies a newer provider ID.
+        let outgoing = { [draft] in
+            var copy = draft
+            if let id = ComposeDraftStore.load(draft.id)?.providerDraftID { copy.providerDraftID = id }
+            return copy
         }
         let reopen = { [router] in
-            var again = ComposeDraftStore.load(draft.id) ?? draft
+            var again = outgoing()
             again.isOpen = true
             router.composeDraft = again
             router.showCompose = true
         }
-        toasts.show("Sending…", duration: UndoCenter.single, commit: { [toasts] in
+        let background = UIApplication.shared.beginBackgroundTask(withName: "send")
+        toasts.holdSend(commit: { [toasts] in
             Task { @MainActor in
-                // Sync the latest copy first so the server removes the right draft once it's sent.
-                guard let message = await ComposeModel.message(for: ComposeDraftStore.load(draft.id) ?? draft, includeDraftID: true) else {
+                defer { UIApplication.shared.endBackgroundTask(background) }
+                guard let api else {
+                    toasts.show("Preview data · email not sent")
+                    return
+                }
+                guard let message = await ComposeModel.message(for: outgoing(), includeDraftID: true) else {
                     toasts.show("Didn't send", actionTitle: "Open", kind: .error, action: reopen)
                     return
                 }
-                let background = UIApplication.shared.beginBackgroundTask(withName: "send")
-                defer { UIApplication.shared.endBackgroundTask(background) }
                 do {
                     try await api.send(message)
                     ComposeDraftStore.delete(draft.id)
@@ -108,7 +117,10 @@ struct ComposeView: View {
                     toasts.show("Didn't send", actionTitle: "Open", kind: .error, action: reopen)
                 }
             }
-        }, undo: reopen)
+        }, undo: {
+            UIApplication.shared.endBackgroundTask(background)
+            reopen()
+        })
     }
 }
 
@@ -146,10 +158,14 @@ private struct ComposeScreen: View {
                 .accessibilityHidden(showsSuggestions)
                 .overlay(alignment: .top) {
                     if showsSuggestions, let field = suggestionField {
-                        ComposeSuggestions(model: model, field: field, items: suggestions)
-                            .transition(.opacity)
+                        ScrollView {
+                            ComposeSuggestions(model: model, field: field, items: suggestions)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .transition(.opacity)
                     }
                 }
+                .animation(DS.Motion.reduced, value: showsSuggestions)
             if model.ai == .pending || model.ai == .streaming {
                 AIDraftBar(model: model)
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
@@ -189,7 +205,7 @@ private struct ComposeScreen: View {
                 .ignoresSafeArea()
         }
         .task {
-            await model.loadSuggestions()
+            model.loadSuggestions()
         }
         .task {
             await model.loadQuoted(store: store)

@@ -142,6 +142,8 @@ struct AccountSwitcher: View {
             .onGeometryChange(for: CGSize.self) { $0.size } action: { titleSize = $0 }
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { titleTop = $0 }
             .background(alignment: .topLeading) { panelBackground }
+            // Keep the title arrow below the solid card, including interrupted folds.
+            .background(alignment: .trailing) { chevron.allowsHitTesting(false) }
             .overlay(alignment: .topLeading) { panel }
             .sensoryFeedback(.selection, trigger: hapticTick)
             .onChange(of: titleID, initial: true) { _, id in router.switcherTitleID = id }
@@ -193,7 +195,7 @@ struct AccountSwitcher: View {
                             .transition(TitleNameTransition(motion: motion))
                     }
                 }
-                chevron
+                Color.clear.frame(width: DS.Size.chevronCircle, height: DS.Size.chevronCircle)
             }
             .foregroundStyle(DS.Color.ink)
             .frame(minHeight: DS.Size.minHit)
@@ -230,14 +232,16 @@ struct AccountSwitcher: View {
         return "Showing \(titleText) in \(store.name(of: store.mailbox.scope)), \(unread)"
     }
 
-    /// Sits under the panel: it turns as the panel unfolds over it and turns back as it folds away.
+    /// The folded title reserves this slot even while the panel covers it.
     private var chevron: some View {
         Image(systemName: "chevron.down")
             .font(.system(size: DS.Icon.small, weight: .heavy))
-            .rotationEffect(.degrees(isOpen ? 180 : 0))
+            .foregroundStyle(DS.Color.ink)
             .accessibilityHidden(true)
             .frame(width: DS.Size.chevronCircle, height: DS.Size.chevronCircle)
             .background(DS.Color.card, in: Circle())
+            .opacity(isOpen ? 0 : 1)
+            .animation(nil, value: isOpen)
     }
 
     // MARK: Panel shell
@@ -275,7 +279,7 @@ struct AccountSwitcher: View {
             .animation(reduceMotion ? DS.Motion.reduced : sizeAnimation, value: panelSize)
             // Appears at once when opening; when closing it stays solid while it shrinks and only
             // fades over the last stretch, so nothing behind it shows through mid-fold.
-            .animation(cardFade) { $0.opacity(isOpen ? 1 : 0) }
+            .animation(cardFade) { [isOpen] card in card.opacity(isOpen ? 1 : 0) }
             .allowsHitTesting(isOpen)
     }
 
@@ -1078,9 +1082,8 @@ private struct MorphName: View {
 
     private var label: some View {
         Text(text)
-            .textStyle(.displayL)
-            .lineLimit(1)
             .fixedSize()
+            .modifier(PageTitleLine())
     }
 }
 

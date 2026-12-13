@@ -52,14 +52,13 @@ struct TabTitle<Trailing: View>: View {
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: DS.Space.tight) {
+        VStack(alignment: .leading, spacing: DS.Space.tight) {
+            HStack(alignment: .center, spacing: DS.Space.rowGap) {
                 PageTitleText(title: title)
-                if let subline { PageSublineText(text: subline) }
+                Spacer(minLength: 0)
+                trailing().frame(minHeight: DS.Size.minHit)
             }
-            Spacer(minLength: DS.Space.rowGap)
-            trailing()
-                .frame(minHeight: DS.Size.minHit)
+            if let subline { PageSublineText(text: subline) }
         }
         .foregroundStyle(DS.Color.ink)
     }
@@ -71,6 +70,22 @@ extension TabTitle where Trailing == EmptyView {
     }
 }
 
+/// Center the natural line before scaling it for switcher rows. This gives
+/// Inbox, Search and pushed pages the same baseline at each Dynamic Type size.
+struct PageTitleLine: ViewModifier {
+    @ScaledMetric(relativeTo: .largeTitle) private var height = DS.TextStyle.pageTitle.lineHeight
+    @ScaledMetric(relativeTo: .largeTitle) private var offset = DS.TextStyle.titleOpticalOffset
+
+    func body(content: Content) -> some View {
+        content
+            .font(DS.TextStyle.pageTitle.font)
+            .tracking(DS.TextStyle.pageTitle.tracking)
+            .lineLimit(1)
+            .frame(height: height)
+            .offset(y: offset)
+    }
+}
+
 /// The page title itself: `pageTitle`, one line, in a 44 pt row so every screen's title sits on the
 /// same line (the Inbox title row is a 44 pt button).
 struct PageTitleText: View {
@@ -78,9 +93,8 @@ struct PageTitleText: View {
 
     var body: some View {
         Text(title)
-            .textStyle(.pageTitle)
-            .lineLimit(1)
             .minimumScaleFactor(0.6)
+            .modifier(PageTitleLine())
             .frame(minHeight: DS.Size.minHit, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
     }
@@ -133,7 +147,7 @@ struct SectionHeader: View {
     var action: () -> Void = {}
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
+        HStack(alignment: .center, spacing: DS.Space.rowGap) {
             Text(title)
                 .textStyle(.section)
                 .accessibilityAddTraits(.isHeader)

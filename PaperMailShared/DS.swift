@@ -468,7 +468,6 @@ public enum DS {
         /// Inset and corner radius disappear together on entry to full-screen reading.
         public static let emailInset: CGFloat = Space.screenH
         public static let emailRadius: CGFloat = 10
-        public static let growDistance: CGFloat = 80
         /// Keep a few lines visible under even the tallest expanded details card.
         public static let bodyPreview: CGFloat = 128
         /// Pulling gently at the top brings back the controls. A deeper pull still dismisses.

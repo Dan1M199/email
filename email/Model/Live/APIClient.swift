@@ -23,6 +23,10 @@ struct ClassificationDTO: Codable, Hashable {
     var priority: String?
     var needsAction: String?
     var summary: String?
+    var suggestedReplies: [String]?
+    var dropSuggestion: String?
+    var dropReason: String?
+    var draftReply: String?
 }
 
 struct MessageDTO: Codable, Hashable {

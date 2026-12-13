@@ -64,8 +64,7 @@ final class ComposeModel {
     private var lastAIRequest: ComposeAPI.DraftRequest?
 
     // Suggestions
-    private(set) var contacts: [ComposeAPI.Contact] = []
-    private var deviceContacts: [Recipient] = []
+    private var directory: RecipientDirectory { store.recipientDirectory }
 
     @ObservationIgnored let api: ComposeAPI?
     @ObservationIgnored private let store: MailStore
@@ -167,9 +166,12 @@ final class ComposeModel {
         }
         typing[field] = text
         // Contacts access is asked for when you first type a name, not when Compose opens.
-        if !text.isEmpty, !askedForContacts, CNContactStore.authorizationStatus(for: .contacts) == .notDetermined {
+        if api != nil, !text.isEmpty, !askedForContacts, CNContactStore.authorizationStatus(for: .contacts) == .notDetermined {
             askedForContacts = true
-            Task { await loadDeviceContacts(request: true) }
+            Task { [directory] in
+                _ = try? await CNContactStore().requestAccess(for: .contacts)
+                directory.loadDeviceContacts()
+            }
         }
     }
 
@@ -222,55 +224,15 @@ final class ComposeModel {
         let query = (typing[field] ?? "").trimmingCharacters(in: .whitespaces).lowercased()
         guard !query.isEmpty else { return [] }
         let taken = Set(draft.allRecipients.map { $0.email.lowercased() })
-        var seen = Set<String>()
-        var result: [Recipient] = []
-        func consider(_ name: String, _ email: String) {
-            let key = email.lowercased()
-            guard !taken.contains(key), !seen.contains(key) else { return }
-            let lowered = name.lowercased()
-            guard key.hasPrefix(query) || lowered.hasPrefix(query) || lowered.split(separator: " ").contains(where: { $0.hasPrefix(query) }) else { return }
-            seen.insert(key)
-            result.append(Recipient(name: name, email: email))
-        }
-        // Recent correspondents first (how often and how recently), then the phone's contacts.
-        for contact in contacts {
-            consider(contact.name, contact.email)
-            if result.count == DS.Compose.suggestionMax { return result }
-        }
-        for contact in deviceContacts {
-            consider(contact.name, contact.email)
-            if result.count == DS.Compose.suggestionMax { break }
-        }
-        return result
+        return directory.matches(query, excluding: taken)
     }
 
-    func loadSuggestions() async {
-        if let api, contacts.isEmpty {
-            contacts = (try? await api.recentContacts()) ?? []
-        } else if api == nil, contacts.isEmpty {
-            contacts = Self.previewContacts
-        }
-        await loadDeviceContacts(request: false)
+    func loadSuggestions() {
+        directory.warm(api: api)
     }
 
-    private func loadDeviceContacts(request: Bool) async {
-        if request, CNContactStore.authorizationStatus(for: .contacts) == .notDetermined {
-            _ = try? await CNContactStore().requestAccess(for: .contacts)
-        }
-        let now = CNContactStore.authorizationStatus(for: .contacts)
-        guard now == .authorized || now == .limited else { return }
-        deviceContacts = await Task.detached(priority: .utility) {
-            let keys = [CNContactGivenNameKey, CNContactFamilyNameKey, CNContactEmailAddressesKey] as [CNKeyDescriptor]
-            let request = CNContactFetchRequest(keysToFetch: keys)
-            var found: [Recipient] = []
-            try? CNContactStore().enumerateContacts(with: request) { contact, _ in
-                let name = [contact.givenName, contact.familyName].filter { !$0.isEmpty }.joined(separator: " ")
-                for address in contact.emailAddresses {
-                    found.append(Recipient(name: name, email: address.value as String))
-                }
-            }
-            return found
-        }.value
+    func showsRecipientRow(_ field: Field) -> Bool {
+        field == .to || activeField == field || !recipients(field).isEmpty || !(typing[field] ?? "").isEmpty
     }
 
     // MARK: Fields and focus

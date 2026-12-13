@@ -6,6 +6,7 @@ import Observation
 /// provider are queued with `sync` as they happen.
 @Observable
 final class MailStore {
+    let recipientDirectory = RecipientDirectory()
 
     /// A removed message plus its position and how it left, so Undo can put it back exactly where it was
     /// and send the inverse to the server.

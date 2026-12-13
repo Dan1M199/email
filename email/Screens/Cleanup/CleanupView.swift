@@ -162,14 +162,16 @@ struct CleanupView: View {
         let isSubscription = segment == .subscriptions
         let done = store.cleanup.unsubscribed.contains(sender.id)
         return HStack(spacing: DS.Space.inner) {
-            Avatar(initials: sender.initials, email: sender.email, initialsSize: 14)
+            Avatar(initials: sender.initials, email: sender.email)
             VStack(alignment: .leading, spacing: 0) {
                 Text(sender.name)
                     .textStyle(.bodyStrong)
                     .lineLimit(1)
+                    .frame(minHeight: DS.MailRow.senderHeight)
                 Text(sender.meta)
                     .textStyle(.caption)
                     .foregroundStyle(DS.Color.muted)
+                    .frame(minHeight: DS.MailRow.lineHeight)
                     .lineLimit(2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

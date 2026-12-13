@@ -5,6 +5,7 @@ struct InboxView: View {
     @Environment(Router.self) private var router
     @Environment(UndoCenter.self) private var toasts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @AppStorage(Prefs.showShelf) private var showShelf = true
 
     // Scroll + pull to refresh (C4.5)
@@ -17,6 +18,11 @@ struct InboxView: View {
     @State private var reserveRefreshSpace = false
     @State private var refresh = RefreshPhase.idle
     @State private var refreshTick = 0
+    @State private var beforeRefresh: Set<String> = []
+    @State private var refreshingMailbox: String?
+    private var showingFirstLoad: Bool {
+        store.mailbox.isLocal && store.mails.isEmpty && store.sync?.awaitingFirstSync == true
+    }
     @State private var viewportHeight: CGFloat = 0
 
     /// +1 when the new mailbox is later in the switcher order (content enters from trailing), −1 if earlier.
@@ -36,6 +42,7 @@ struct InboxView: View {
     var body: some View {
         // One projection supplies the rows, navigation, range selection and selection cleanup.
         let list = InboxList(store: store)
+        let switcherOpen = router.showSwitcher
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.Space.stack) {
@@ -76,7 +83,7 @@ struct InboxView: View {
                 .animation(DS.Motion.quick, value: router.isSelecting)
             }
             .scrollIndicators(.hidden)
-            .scrollDisabled(router.showSwitcher)
+            .scrollDisabled(switcherOpen)
             .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { _, height in
                 viewportHeight = height
             }
@@ -105,6 +112,8 @@ struct InboxView: View {
             }
             .overlay(alignment: .top) {
                 compactHeader
+                    .opacity(switcherOpen ? 0 : 1)
+                    .allowsHitTesting(!switcherOpen)
                     .animation(motion(DS.Motion.standard), value: showsCompactHeader)
             }
             .onChange(of: router.switcherOpenRequest) {
@@ -149,7 +158,7 @@ struct InboxView: View {
                     activeFilterRow
                 }
                 // Widgets and the AI card describe the inbox, so other folders leave them out.
-                if showShelf && store.mailbox.isInbox {
+                if showShelf && store.mailbox.isInbox && !showingFirstLoad {
                     WidgetShelf()
                 }
             }
@@ -158,10 +167,11 @@ struct InboxView: View {
             .accessibilityHidden(router.isSelecting)
             mailboxContent(list)
         }
-        .animation(reduceMotion ? DS.Motion.reduced : DS.Motion.dim) {
-            $0.scaleEffect(router.showSwitcher && !reduceMotion ? DS.Switcher.contentScale : 1, anchor: .top)
-                .blur(radius: router.showSwitcher && !reduceMotion ? DS.Focus.blur : 0)
-        }
+        .scaleEffect(router.showSwitcher && !reduceMotion ? DS.Switcher.contentScale : 1, anchor: .top)
+        .blur(radius: router.showSwitcher && !reduceMotion && !reduceTransparency ? DS.Switcher.contentBlur : 0)
+        .opacity(router.showSwitcher ? DS.Switcher.contentOpacity : 1)
+        .animation(reduceMotion ? DS.Motion.reduced : DS.Motion.dim, value: router.showSwitcher)
+        .allowsHitTesting(!router.showSwitcher)
         .overlay(alignment: .top) { switcherScrim }
         .accessibilityHidden(router.showSwitcher)
     }
@@ -173,6 +183,7 @@ struct InboxView: View {
             VStack(alignment: .leading, spacing: DS.Space.stack) {
                 messageList(list)
             }
+            .animation(DS.Motion.reduced, value: showingFirstLoad)
             .environment(\.mailFolder, store.mailbox.folder)
             .id(store.mailbox.key + store.viewTitle)
             .transition(
@@ -186,15 +197,17 @@ struct InboxView: View {
         }
     }
 
-    /// Dims the content (edge to edge, down past the fold) while the dropdown is open.
+    /// Extend behind the title too so the backdrop has no seam at the header's bottom edge.
+    /// The higher header z-index keeps the account panel clear and tappable.
     private var switcherScrim: some View {
         DS.Color.scrim
             .padding(.horizontal, -DS.Space.screenH)
-            .padding(.top, -DS.Space.stack)
-            .padding(.bottom, -viewportHeight)
-            .animation(reduceMotion ? DS.Motion.reduced : DS.Motion.dim) {
-                $0.opacity(router.showSwitcher ? 1 : 0)
-            }
+            .padding(.vertical, -viewportHeight)
+            // The backdrop extends under the title visually. Keep the opening tap out
+            // of the dismissal area, including while the panel is animating.
+            .contentShape(Rectangle())
+            .opacity(router.showSwitcher ? 1 : 0)
+            .animation(reduceMotion ? DS.Motion.reduced : DS.Motion.dim, value: router.showSwitcher)
             .allowsHitTesting(router.showSwitcher)
             .onTapGesture {
                 router.closeSwitcher(reduceMotion: reduceMotion)
@@ -218,28 +231,31 @@ struct InboxView: View {
     }
 
     private var standardHeader: some View {
-        // Page-title grid (Dec 10): the 44 pt title row first, the subline 4 pt under it, trailing items
-        // aligned to the title row. Same as Ask's `TabTitle`.
-        HStack(alignment: .top, spacing: DS.Space.inner) {
-            VStack(alignment: .leading, spacing: DS.Space.tight) {
+        // One shared centerline even when Dynamic Type grows the title past 44 pt.
+        VStack(alignment: .leading, spacing: DS.Space.tight) {
+            HStack(alignment: .center, spacing: DS.Space.inner) {
                 AccountSwitcher(maxPanelHeight: viewportHeight - DS.Switcher.panelBottomClearance) { direction in
                     mailboxDirection = direction
                 }
-                subline
-                    // The open panel grows over this line; fade it so the date never shows through.
-                    .animation(DS.Motion.quick) { $0.opacity(router.showSwitcher ? 0 : 1) }
+                .zIndex(1)
+                .accessibilityAction(named: "Refresh") { startRefresh() }
+                Spacer(minLength: 0)
+                AvatarMenu(
+                    cleanupCount: store.cleanup.remaining,
+                    onCleanup: { router.push(.cleanup) },
+                    onSettings: { router.push(.settings) }
+                )
+                .fixedSize()
+                .opacity(router.showSwitcher ? 0 : 1)
+                .animation(DS.Motion.quick, value: router.showSwitcher)
             }
-            // The open panel hangs off the title and must draw over the avatar and the content below.
+            // The switcher grows over the date and the content below.
             .zIndex(1)
-            .accessibilityAction(named: "Refresh") { startRefresh() }
-            Spacer(minLength: 0)
-            AvatarMenu(
-                cleanupCount: store.cleanup.remaining,
-                onCleanup: { router.push(.cleanup) },
-                onSettings: { router.push(.settings) }
-            )
-            // Tucked away while the account panel covers it, so no sliver peeks past its corner.
-            .animation(DS.Motion.quick) { $0.opacity(router.showSwitcher ? 0 : 1) }
+            subline
+                .redacted(reason: showingFirstLoad ? .placeholder : [])
+                .accessibilityHidden(showingFirstLoad)
+                .opacity(router.showSwitcher ? 0 : 1)
+                .animation(DS.Motion.quick, value: router.showSwitcher)
         }
     }
 
@@ -287,29 +303,24 @@ struct InboxView: View {
     /// C4.4: "4 selected", Select all in view, Done.
     private func selectionHeader(ids: [String]) -> some View {
         let allSelected = !ids.isEmpty && Set(ids).isSubset(of: router.selectedIDs)
-        return HStack(alignment: .top, spacing: DS.Space.inner) {
-            VStack(alignment: .leading, spacing: DS.Space.tight) {
-                Text(selectionTitle)
-                    .textStyle(.pageTitle)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
+        return VStack(alignment: .leading, spacing: DS.Space.tight) {
+            HStack(alignment: .center, spacing: DS.Space.inner) {
+                PageTitleText(title: LocalizedStringKey(selectionTitle))
                     .contentTransition(.numericText())
-                    .frame(minHeight: DS.Size.minHit, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
-                Button {
-                    withAnimation(DS.Motion.quick) {
-                        router.selectedIDs = allSelected ? [] : Set(ids)
-                    }
-                } label: {
-                    Text(allSelected ? "Deselect all" : "Select all in view")
-                        .textStyle(DS.TextStyle.pageSubline)
-                        .foregroundStyle(DS.Color.link)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+                Spacer(minLength: 0)
+                doneButton.fixedSize()
             }
-            Spacer(minLength: 0)
-            doneButton
+            Button {
+                withAnimation(DS.Motion.quick) {
+                    router.selectedIDs = allSelected ? [] : Set(ids)
+                }
+            } label: {
+                Text(allSelected ? "Deselect all" : "Select all in view")
+                    .textStyle(DS.TextStyle.pageSubline)
+                    .foregroundStyle(DS.Color.link)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
         // The title area isn't "empty space": taps here must not end selection.
         .contentShape(Rectangle())
@@ -466,6 +477,8 @@ struct InboxView: View {
         // Don't add padding under a finger that's still pulling, or trigger twice on one drag.
         reserveRefreshSpace = !pull.canTrigger
         pull.canTrigger = false
+        beforeRefresh = Set(store.mails.map(\.id))
+        refreshingMailbox = store.mailbox.key
         refresh = .refreshing
         refreshTick += 1
         Task {
@@ -495,6 +508,8 @@ struct InboxView: View {
             if outcome == .failed { toasts.signalError() }
             AccessibilityNotification.Announcement(refresh.message).post()
             try? await Task.sleep(for: .seconds(2))
+            refreshingMailbox = nil
+            beforeRefresh.removeAll()
             reserveRefreshSpace = false
             refresh = .idle
         }
@@ -548,7 +563,7 @@ struct InboxView: View {
         let ordered = list.ids
         if !store.mailbox.isLocal {
             folderList(rest, context: ordered)
-        } else if ordered.isEmpty && store.mails.isEmpty && store.sync?.lastSyncedAt == nil && store.sync?.isSyncing == true {
+        } else if showingFirstLoad {
             loadingRows("mail")
         } else if ordered.isEmpty {
             emptyState
@@ -575,7 +590,7 @@ struct InboxView: View {
 
     private func loadingRows(_ name: String) -> some View {
         VStack(spacing: DS.Space.rowGap) {
-            ForEach(0..<4, id: \.self) { _ in SkeletonMailRow() }
+            ForEach(0..<(showingFirstLoad ? 6 : 4), id: \.self) { _ in SkeletonMailRow() }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading \(name)")
@@ -669,16 +684,23 @@ struct InboxView: View {
                         .transition(.opacity)
                 }
                 ForEach(group.mails) { mail in
-                    MailListRow(mail: mail, context: context, allowsSelection: true, zoomPrefix: "inbox")
+                    MailListRow(mail: mail, context: context, allowsSelection: true)
                         .onAppear { onRowAppear(mail) }
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.contentSpace)) } action: { frame in
                             rowFrames.frames[mail.id] = frame
                         }
                         .onDisappear { rowFrames.frames[mail.id] = nil }
-                        .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.98)), removal: .opacity))
+                        .transition(rowTransition(mail))
                 }
             }
         }
+    }
+
+    private func rowTransition(_ mail: Mail) -> AnyTransition {
+        guard !reduceMotion else { return .opacity }
+        let arrived = refreshingMailbox == store.mailbox.key && !beforeRefresh.contains(mail.id)
+        let entrance: AnyTransition = arrived ? .offset(y: -DS.Space.s24) : .scale(scale: 0.98)
+        return .asymmetric(insertion: .opacity.combined(with: entrance), removal: .opacity)
     }
 
     // MARK: - Range select

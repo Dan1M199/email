@@ -252,9 +252,11 @@ private struct DropCard: View {
                     Text(mail.fromName)
                         .textStyle(.bodyStrong)
                         .lineLimit(1)
+                        .frame(minHeight: DS.MailRow.senderHeight)
                     Text("\(store.accountName(id: mail.accountID)) · \(mail.timeLabel)")
                         .textStyle(.caption)
                         .foregroundStyle(DS.Color.muted)
+                        .frame(minHeight: DS.MailRow.lineHeight)
                 }
             }
             Text(mail.subject)

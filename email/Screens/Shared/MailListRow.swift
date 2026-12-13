@@ -1,8 +1,6 @@
 import SwiftUI
 
 extension EnvironmentValues {
-    /// Namespace for the row → Message zoom transition (C4.1). Set by RootView.
-    @Entry var zoomNamespace: Namespace.ID?
     /// The folder a message list shows; decides what Archive, Delete and Move mean (C4.2).
     @Entry var mailFolder: FolderRef = .inbox
 }
@@ -15,14 +13,11 @@ struct MailListRow: View {
     let context: [String]
     /// Inbox supports multi-select; other lists (Ask results, Later) don't.
     var allowsSelection = false
-    /// Prefix for the zoom transition ID, unique per list. Nil uses the standard push.
-    var zoomPrefix: String?
 
     @Environment(MailStore.self) private var store
     @Environment(Router.self) private var router
     @Environment(UndoCenter.self) private var undo
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.zoomNamespace) private var zoomNamespace
     @Environment(\.mailFolder) private var folder
     @AppStorage(Prefs.swipeLeft) private var swipeLeft = SwipeAction.defaultLeft
     @AppStorage(Prefs.swipeRight) private var swipeRight = SwipeAction.defaultRight
@@ -40,7 +35,6 @@ struct MailListRow: View {
     }
 
     private var isSelected: Bool { router.selectedIDs.contains(mail.id) }
-    private var zoomID: String? { zoomPrefix.map { "\($0)-\(mail.id)" } }
 
     var body: some View {
         @Bindable var router = router
@@ -61,7 +55,6 @@ struct MailListRow: View {
     private var rowButton: some View {
         Button(action: tap) {
             MessageRow(message: mail.rowData(accountName: store.accountName(id: mail.accountID), showsRecipient: showsRecipient), isSelected: isSelected)
-                .modifier(ZoomSource(id: zoomID, namespace: zoomNamespace))
         }
         .buttonStyle(PressableStyle(scale: 0.98) { store.sync?.prefetchBody(mail.id, urgent: true) })
         // Prefetch before the tap: the body downloads while the row is on screen.
@@ -99,7 +92,7 @@ struct MailListRow: View {
             withAnimation(DS.Motion.quick) { router.toggleSelection(mail.id) }
         } else {
             // TODO(spec): drafts open read-only until editing drafts is specified (C7).
-            router.openMessage(mail.id, in: context, zoomSource: zoomID, folder: folder)
+            router.openMessage(mail.id, in: context, folder: folder)
         }
     }
 
@@ -211,22 +204,6 @@ private struct SwipeAccessibilityActions: ViewModifier {
     }
 }
 
-/// Marks the row card as the source of the zoom transition when a namespace is available.
-private struct ZoomSource: ViewModifier {
-    let id: String?
-    let namespace: Namespace.ID?
-
-    func body(content: Content) -> some View {
-        if let id, let namespace {
-            content.matchedTransitionSource(id: id, in: namespace) { source in
-                source.clipShape(.ds(DS.Radius.r24))
-            }
-        } else {
-            content
-        }
-    }
-}
-
 // MARK: - Preview card
 
 /// Long-press preview: sender, subject, the AI summary and the first ~10 lines of the email (C4.3).
@@ -238,18 +215,13 @@ struct MailPreviewCard: View {
             HStack(spacing: DS.Space.inner) {
                 Avatar(initials: mail.initials, email: mail.fromEmail)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(mail.fromName)
-                        .textStyle(.bodyStrong)
-                        .lineLimit(1)
+                    MailRowHeading(sender: mail.fromName, time: mail.timeLabel, unread: mail.isUnread)
                     Text(mail.fromEmail)
                         .textStyle(.caption)
                         .foregroundStyle(DS.Color.muted)
                         .lineLimit(1)
+                        .frame(minHeight: DS.MailRow.lineHeight)
                 }
-                Spacer(minLength: DS.Space.rowGap)
-                Text(mail.timeLabel)
-                    .textStyle(DS.TextStyle.caption.weight(.semibold))
-                    .foregroundStyle(DS.Color.muted)
             }
             Text(mail.subject)
                 .textStyle(.cardTitle)
@@ -291,14 +263,12 @@ struct SkeletonMailRow: View {
                 .fill(DS.Color.sunken)
                 .frame(width: DS.Size.avatarRow, height: DS.Size.avatarRow)
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .firstTextBaseline, spacing: DS.Space.rowGap) {
-                    Text("Sender name").textStyle(.bodyStrong)
-                    Spacer(minLength: 0)
-                    Text("9:41 AM").textStyle(DS.TextStyle.caption.weight(.semibold))
-                }
+                MailRowHeading(sender: "Sender name", time: "9:41 AM")
                 Text("A subject line for the email").textStyle(.label)
                     .lineLimit(type.isAccessibilitySize ? 2 : 1)
+                    .frame(minHeight: DS.MailRow.lineHeight)
                 Text("The first line of what the email says, cut short").textStyle(.caption)
+                    .frame(minHeight: DS.MailRow.lineHeight)
                 let tags = type.isAccessibilitySize
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: DS.Space.tagGap))
                     : AnyLayout(HStackLayout(spacing: DS.Space.tagGap))

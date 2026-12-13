@@ -79,6 +79,35 @@ struct MessageRowData: Identifiable {
     var accountKind: AccountKind?
 }
 
+/// Shared by mail rows, the loading state and the long-press preview.
+/// The time keeps its trailing edge when the sender truncates.
+struct MailRowHeading: View {
+    let sender: String
+    let time: String
+    var unread = false
+    @Environment(\.dynamicTypeSize) private var type
+
+    var body: some View {
+        let layout = type.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: DS.Space.tight))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: DS.Space.rowGap))
+        layout {
+            Text(sender)
+                .textStyle(unread ? .bodyStrong : DS.TextStyle.bodyStrong.weight(.bold))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(unread ? "Unread, \(sender)" : sender)
+            Text(time)
+                .textStyle(DS.TextStyle.caption.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(DS.Color.muted)
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .frame(minHeight: DS.MailRow.senderHeight)
+    }
+}
+
 /// `card` row, r24, padding 12×16. Unread rows get an envelope badge and ExtraBold sender.
 struct MessageRow<Accessory: View>: View {
     @Environment(\.dynamicTypeSize) private var type
@@ -98,25 +127,16 @@ struct MessageRow<Accessory: View>: View {
                 }
                 .animation(DS.Motion.reduced, value: message.isUnread)
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .firstTextBaseline, spacing: DS.Space.rowGap) {
-                    Text(message.sender)
-                        .textStyle(message.isUnread ? .bodyStrong : DS.TextStyle.bodyStrong.weight(.bold))
-                        .lineLimit(1)
-                        .accessibilityLabel(message.isUnread ? "Unread, \(message.sender)" : message.sender)
-                    Spacer(minLength: 0)
-                    Text(message.time)
-                        .textStyle(DS.TextStyle.caption.weight(.semibold))
-                        .foregroundStyle(DS.Color.muted)
-                        .lineLimit(1)
-                        .fixedSize()
-                }
+                MailRowHeading(sender: message.sender, time: message.time, unread: message.isUnread)
                 Text(message.subject)
                     .textStyle(message.isUnread ? DS.TextStyle.label.weight(.bold) : .label)
                     .lineLimit(type.isAccessibilitySize ? 2 : 1)
+                    .frame(minHeight: DS.MailRow.lineHeight)
                 Text(message.snippet)
                     .textStyle(.caption)
                     .foregroundStyle(DS.Color.muted)
                     .lineLimit(1)
+                    .frame(minHeight: DS.MailRow.lineHeight)
                 let tags = type.isAccessibilitySize
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: DS.Space.tagGap))
                     : AnyLayout(HStackLayout(spacing: DS.Space.tagGap))

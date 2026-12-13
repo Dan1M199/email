@@ -23,11 +23,15 @@ final class SyncEngine {
 
     let store: MailStore
     private(set) var isSyncing = false
+    private(set) var awaitingFirstSync = true
     /// When the last pull from the backend finished cleanly (the compact Inbox bar's "Updated" stamp).
     private(set) var lastSyncedAt: Date?
 
     @ObservationIgnored private let session: AppSession
-    @ObservationIgnored private let context: ModelContext
+    // SwiftData's main context does not retain its container. Keep the cache
+    // alive through the initial sync and subsequent background refreshes.
+    @ObservationIgnored private let container: ModelContainer
+    private var context: ModelContext { container.mainContext }
     @ObservationIgnored private var flushTask: Task<Void, Never>?
     @ObservationIgnored private var syncTask: Task<Outcome, Never>?
     /// When each message's last queued action reached the server. A delta fetched before that moment
@@ -51,8 +55,8 @@ final class SyncEngine {
 
     init(session: AppSession, container: ModelContainer) {
         self.session = session
-        context = container.mainContext
-        context.autosaveEnabled = false
+        self.container = container
+        container.mainContext.autosaveEnabled = false
         store = MailStore.live()
         store.sync = self
         loadCache()
@@ -227,7 +231,10 @@ final class SyncEngine {
 
     private func runSync() async -> Outcome {
         isSyncing = true
-        defer { isSyncing = false }
+        defer {
+            isSyncing = false
+            awaitingFirstSync = false
+        }
         guard await flush() else { return flushStop }
         do {
             var more = true
@@ -549,6 +556,12 @@ final class SyncEngine {
             isVIP: false,
             hasListUnsubscribe: dto.hasListUnsubscribe,
             summary: classification?.summary,
+            replies: classification?.suggestedReplies,
+            drop: classification.flatMap { result in
+                guard let raw = result.dropSuggestion, let suggestion = DropAction(rawValue: raw) else { return nil }
+                return Mail.DropInfo(order: (MailPriority(rawValue: result.priority ?? "") ?? .normal).rank, suggestion: suggestion,
+                    summary: result.summary ?? dto.snippet, reason: result.dropReason ?? "", draft: result.draftReply)
+            },
             cc: dto.cc.isEmpty ? nil : recipientsLine(dto.cc),
             snoozedUntil: dto.snoozedUntil,
             isInInbox: dto.inInbox ?? true,

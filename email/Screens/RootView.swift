@@ -1,3 +1,5 @@
+import Combine
+import Contacts
 import SwiftUI
 
 /// App shell: one NavigationStack for all tabs, the floating BottomBar, sheets and toasts.
@@ -5,6 +7,7 @@ struct RootView: View {
     @State private var store: MailStore
     @State private var router = Router()
     @State private var toasts = UndoCenter()
+    @Environment(AppSession.self) private var session: AppSession?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(AppAppearance.storageKey) private var appearance = AppAppearance.system
@@ -12,7 +15,6 @@ struct RootView: View {
     @AppStorage("alertOnboardingSeen") private var alertOnboardingSeen = false
     @State private var showAlertStep = false
     @State private var keyboardVisible = false
-    @Namespace private var zoomNamespace
 
     /// The live app passes the store `SyncEngine` keeps current; previews use preview data.
     init(store: MailStore = MailStore()) {
@@ -66,6 +68,13 @@ struct RootView: View {
         .sheet(isPresented: requestBinding(\.snoozeRequest)) {
             SnoozeSheet().dsSheetPresentation()
         }
+        .overlay(alignment: .bottom) {
+            if let deadline = toasts.sendDeadline {
+                SendCountdown(deadline: deadline) { toasts.undoSend() }
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(DS.Motion.resolve(DS.Motion.standard, reduceMotion: reduceMotion), value: toasts.sendDeadline)
         .fullScreenCover(isPresented: $router.showCompose) {
             ComposeView()
         }
@@ -136,6 +145,14 @@ struct RootView: View {
         }
         .sensoryFeedback(.success, trigger: toasts.successCount)
         .sensoryFeedback(.error, trigger: toasts.errorCount)
+        .task(id: scenePhase) {
+            guard scenePhase == .active, store.sync != nil, let session else { return }
+            store.recipientDirectory.warm(api: ComposeAPI(api: session.api))
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .CNContactStoreDidChange).receive(on: RunLoop.main)) { _ in
+            store.recipientDirectory.invalidateDeviceContacts()
+            if scenePhase == .active, store.sync != nil { store.recipientDirectory.loadDeviceContacts() }
+        }
         .task {
             // Start the email renderer's web process early so the first message opens quickly.
             try? await Task.sleep(for: .seconds(1))
@@ -151,7 +168,6 @@ struct RootView: View {
                 keyboardVisible = false
             }
         }
-        .environment(\.zoomNamespace, zoomNamespace)
         .environment(store)
         .environment(router)
         .environment(toasts)
@@ -166,8 +182,10 @@ struct RootView: View {
     /// Hidden while pushed and while editing, including with a hardware keyboard.
     @ViewBuilder
     private var bottomChrome: some View {
-        if router.isAtRoot && !hidesBarForInput {
+        if router.isAtRoot && !hidesBarForInput && toasts.sendDeadline == nil {
             chromeContent
+                .opacity(router.showSwitcher ? DS.Switcher.contentOpacity : 1)
+                .animation(reduceMotion ? DS.Motion.reduced : DS.Motion.dim, value: router.showSwitcher)
                 .overlay { switcherDim }
                 .ignoresSafeArea(.keyboard)
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
@@ -260,14 +278,11 @@ struct RootView: View {
     @ViewBuilder
     private func destination(for route: Route) -> some View {
         switch route {
-        case let .message(id, context, prefill, zoomSource, folder):
-            if let zoomSource, !reduceMotion {
-                // C4.1: the row card expands into the page.
-                MessageView(startID: id, context: context, prefill: prefill, folder: folder)
-                    .navigationTransition(.zoom(sourceID: zoomSource, in: zoomNamespace))
-            } else {
-                MessageView(startID: id, context: context, prefill: prefill, folder: folder)
-            }
+        case let .message(id, context, prefill, folder):
+            // The interactive zoom transition would consume pinch-to-fit and pop the reader.
+            MessageView(startID: id, context: context, prefill: prefill, folder: folder)
+        case .inboxReport(let kind):
+            InboxReportView(kind: kind)
         case .cleanup:
             CleanupView()
         case .settings:
@@ -321,5 +336,51 @@ private struct TabsContainer: View {
             .opacity(isActive ? 1 : 0)
             .allowsHitTesting(isActive)
             .accessibilityHidden(!isActive)
+    }
+}
+
+/// Only this small card ticks. The inbox and web reader stay out of the countdown.
+private struct SendCountdown: View {
+    let deadline: ContinuousClock.Instant
+    let undo: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: DS.Space.inner) {
+            TimelineView(.animation(minimumInterval: reduceMotion ? 1 : DS.Letter.frameInterval)) { _ in
+                let remaining = ContinuousClock.now.duration(to: deadline)
+                let fraction = min(1, max(0, remaining / UndoCenter.single))
+                VStack(spacing: DS.Space.rowGap) {
+                    HStack(spacing: DS.Space.inner) {
+                        SendFlight(progress: reduceMotion ? DS.Letter.stillFrame : 1 - fraction)
+                        Text("Sending in \(max(1, Int(ceil(remaining / .seconds(1)))))s")
+                            .textStyle(.cardTitle)
+                            .monospacedDigit()
+                            .fixedSize(horizontal: false, vertical: true)
+                            .layoutPriority(1)
+                    }
+                    GeometryReader { proxy in
+                        Capsule().fill(DS.Color.sunken)
+                            .overlay(alignment: .leading) {
+                                Capsule().fill(DS.Color.primary)
+                                    .frame(width: proxy.size.width * fraction)
+                            }
+                    }
+                    .frame(height: DS.Letter.progressHeight)
+                    .accessibilityHidden(true)
+                }
+            }
+            PrimaryButton(title: "Undo Send", size: .large, action: undo)
+        }
+        .foregroundStyle(DS.Color.ink)
+        .padding(DS.Space.stack)
+        .frame(maxWidth: DS.Letter.sendCardWidth)
+        .background(DS.Color.card, in: .ds(DS.Radius.r30))
+        .overlay { RoundedRectangle(cornerRadius: DS.Radius.r30, style: .continuous)
+                .strokeBorder(DS.Color.line, lineWidth: DS.Border.hairline).allowsHitTesting(false) }
+        .contentShape(Rectangle())
+        .padding(.horizontal, DS.Space.screenH)
+        .padding(.bottom, DS.Space.rowGap)
+        .accessibilityAction(.escape, undo)
     }
 }

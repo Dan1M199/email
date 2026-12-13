@@ -442,7 +442,7 @@ private struct AskResponseView: View {
         let ids = mails.map(\.id)
         return LazyVStack(spacing: DS.Space.rowGap) {
             ForEach(mails) { mail in
-                MailListRow(mail: mail, context: ids, zoomPrefix: "ask-\(turn.id)")
+                MailListRow(mail: mail, context: ids)
             }
         }
     }

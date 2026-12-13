@@ -22,7 +22,7 @@ extension DS {
         static let rowMinHeight: CGFloat = 48
         static let rowPadH: CGFloat = Space.s16
         static let rowPadV: CGFloat = Space.s8
-        static let labelWidth: CGFloat = 52
+        static let labelWidth = Message.detailLabelWidth + Space.rowGap
         static let rule: CGFloat = 1
         static let fieldLabel = TextStyle.label
         static let fieldText = TextStyle.bodyL.size(16, lineHeight: 22)
@@ -40,8 +40,9 @@ extension DS {
         // Suggestions
         static let suggestionsLabel = TextStyle.caption.weight(.extraBold)
         static let suggestionRow: CGFloat = 56
-        static let suggestionAvatar: CGFloat = 36
-        static let suggestionInitials: CGFloat = 13
+        static let suggestionAvatar = Message.pillAvatar
+        static let suggestionGap = Space.s16
+        static let suggestionInitials = Message.pillInitials
         static let suggestionName = TextStyle.body.weight(.extraBold)
         static let suggestionAddress = TextStyle.caption.weight(.medium)
         static let suggestionMax = 4
@@ -50,8 +51,8 @@ extension DS {
 
         static let pillHeight: CGFloat = 56
         static let pillRadius: CGFloat = Radius.r28
-        static let pillAvatar: CGFloat = 36
-        static let pillInitials: CGFloat = 13
+        static let pillAvatar = Message.pillAvatar
+        static let pillInitials = Message.pillInitials
         static let pillAvatarOverlap: CGFloat = -14
         static let pillAvatarMax = 3
         static let pillChevron: CGFloat = 40
@@ -68,7 +69,7 @@ extension DS {
 
         // MARK: Toolbar (input accessory)
 
-        static let toolbarSide: CGFloat = Space.s12
+        static let toolbarSide = side
         static let toolbarGap: CGFloat = Space.s8
         static let toolbarPadV: CGFloat = Space.s8
         static let toolbarButton: CGFloat = Size.buttonS

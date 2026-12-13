@@ -350,7 +350,6 @@ struct MailActions {
             }
             draft.toList += keep(mail.toList)
             draft.ccList = keep(mail.ccList)
-            draft.showsCcBcc = !draft.ccList.isEmpty
         }
         if !body.isEmpty {
             draft.bodyArchive = ComposeText.archive(ComposeText.plain(body))

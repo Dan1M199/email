@@ -12,6 +12,9 @@ struct ShelfWidgetView: View {
 
     var body: some View {
         switch widget {
+        case .inboxMix: InboxReportWidget(kind: .categories, height: height)
+        case .topSenders: InboxReportWidget(kind: .senders, height: height)
+        case .recentFiles: InboxReportWidget(kind: .files, height: height, fill: fill)
         case .needsYou: NeedsYouWidget()
         case .unread: UnreadByAccountWidget(isWide: slot == .wide, height: height, fill: slot == .wide ? .primary : fill)
         case .billsDue: BillsDueWidget(height: height, fill: fill)
