@@ -262,7 +262,7 @@ enum NotificationLevel: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .all: "All mail"
+        case .all: "All new mail"
         case .priority: "Priority only"
         case .off: "Off"
         }

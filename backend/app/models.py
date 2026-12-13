@@ -189,3 +189,23 @@ def _bump_change_seq(session: Session, _context: Any, _instances: Any) -> None:
 
 
 __all__ = ["Account", "Base", "Message", "OAuthState", "ProviderToken", "User", "change_seq", "utcnow"]
+
+
+class PushDevice(Base):
+    __tablename__ = "push_devices"
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token: Mapped[str] = mapped_column(String(256), unique=True)
+    environment: Mapped[str] = mapped_column(String(16))
+    secret: Mapped[bytes] = mapped_column(LargeBinary)
+    preferences: Mapped[dict[str, Any]] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    cursor: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+class PushDelivery(Base):
+    __tablename__ = "push_deliveries"
+    device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("push_devices.id", ondelete="CASCADE"), primary_key=True)
+    # No FK: retain identifiers long enough to retract alerts after a provider disconnect.
+    message_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    removed: Mapped[bool] = mapped_column(default=False)

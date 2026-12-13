@@ -1,0 +1,22 @@
+{
+  "Simulator Target Bundle": "com.emaildan.dan",
+  "aps": {
+    "alert": {
+      "title": "Paper Mail",
+      "body": "New email"
+    },
+    "category": "PEOPLE",
+    "mutable-content": 1,
+    "thread-id": "gmail",
+    "interruption-level": "active",
+    "relevance-score": 0.4,
+    "badge": 3,
+    "sound": "default"
+  },
+  "pm": {
+    "message_id": "marcus-saturday",
+    "account_id": "gmail",
+    "enc": "3n/nvfrVkmeJIKqjVUKA8t19RRgHxdcriuCAazibp5zOflVrgPwg+pG3Gj1Zn0Jui4Tg0h5+7p7DKXP9HWZIfbqV0E/sWfV/dzPpBt5SDFWfofUENTVzsuXYSbzGH9ukYWEXU9IoRZ8h9rYpQ6HbG8cqXXMNnCpL0KXZ4CLDwdWfBxdmoPvALLvuLqWFay2NIWr39bLyHXFqORpID+CYN/aeq7pT9m6PBBC1phszllREYsYcq4VPsQ9VS/B/f0uG5Je86J0nIJqQE3idqk8A/Y/v+cpDh3rLBWCP7lEIl6kcLT0E2316qg6RXIx5IbSINmCr0UsQVin0JSdqhr7H8PLPJhxMHV3mRwmz5htsDSzNfP8ySjTI5/qYcZHkPWDp/5BntaVVQhbJORumJyfyq1DFZLxH8I5BUdD48sqKJJ46B/CYzNnkg7sxWVCHlwPSZlYzye2Pp68DLUwLas8xFqj+7+ApX9HHuJHrr/sKgYcSm831j5Rmau2ImNwPd+KuJpM/xUut5MM/jue7X8nNOYuV6u9oWTpFxLTIFK5p7Bgp1DXU0mhvkWJw8rGt93b2XocNfVtHWwD/hfQvb7+arCT4KtNK2a2VrYHrrAGYwCqX7JlZCnJZJYOZw2KHK77MOtbp8WTmNSqYWQSq8Hbjg4mW3r3gimEk6laiklThv6UkZwuFsUZS8PA=",
+    "sample": true
+  }
+}

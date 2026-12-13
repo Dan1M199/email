@@ -28,6 +28,8 @@ enum AppAppearance: String, CaseIterable, Identifiable {
     /// Applies the appearance to every window. Setting the window style (instead of
     /// `.preferredColorScheme`) reliably returns to System after Night, and covers sheets too.
     func apply() {
+        // The long-press alert preview (content extension) follows the same choice.
+        Envelope.defaults?.set(rawValue, forKey: Self.storageKey)
         for scene in UIApplication.shared.connectedScenes {
             guard let windowScene = scene as? UIWindowScene else { continue }
             for window in windowScene.windows {

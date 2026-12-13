@@ -1,0 +1,22 @@
+{
+  "Simulator Target Bundle": "com.emaildan.dan",
+  "aps": {
+    "alert": {
+      "title": "Paper Mail",
+      "body": "New email"
+    },
+    "category": "NEEDS_REPLY",
+    "mutable-content": 1,
+    "thread-id": "outlook",
+    "interruption-level": "time-sensitive",
+    "relevance-score": 1,
+    "badge": 3,
+    "sound": "default"
+  },
+  "pm": {
+    "message_id": "priya-thursday",
+    "account_id": "outlook",
+    "enc": "LL2kXZ0CcCUzKv0jp2/gR495/AxlHJVfIKeHqXUM5lUdJJxN//rgPrd4wach822IVv/zSjV4b0rtgHRz7C1Y+IbtKI6IW4uL593jnoj+zJNcpRtVZ0OiK1u1HxOC2PoVmp0qEYjHPnXOjqATWUT+Kp2L/ZbX1OjHHALCJ9OOGN3/jeL6j1xoamHp6ZLGDGmU6eKw3Ho4SuWWsSYEQ2RXKwvSRBUwVSSXApq1FJ4PCXfP1Ejho8JsXMdtYh5rdvW05V0Y8+QyujW0kc9Os+1wWIU7MhDPIVJGzftB9cxfy71HBY4AbePaP4krwjs1COz1s4CSOUIIdGVF7OX3CHHVCLcw4kP3MZOidbmnOrcUowOifvpmXL84bR5ujEc0SJLpNy7CGPSPOQw89LL0XX9K4sOIFhuk4LEBPHPbf4p7nBmyUQ0q9EfAACA1G+TQnkaVD3eeJdUlr5/VXu0spL5mEC086eMgebwcY2KAslSJJPZ+bSW87z6aSstkfmo9zEL+75RPT0v1qjXPG/A6+nuFiUmSRaOjHndEaPQWHjFvqKKrRzrH108R97u0fFYvtoa7y6pIpmNzkZ2mq0BTlsg4sQ9HkC3IKUOWO6mv1s2Ex5fvybHFd6duokRd0Rw5KnGvS9/uMp1KJW/wq+zg7xV8XWQOtmnfkAtvKzh4DOYUTlpB/3QnPqz/jISvj3C929/abJgr22n9HZ/rgL/R",
+    "sample": true
+  }
+}

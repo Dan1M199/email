@@ -1,0 +1,22 @@
+{
+  "Simulator Target Bundle": "com.emaildan.dan",
+  "aps": {
+    "alert": {
+      "title": "Paper Mail",
+      "body": "New email"
+    },
+    "category": "BILL",
+    "mutable-content": 1,
+    "thread-id": "gmail",
+    "interruption-level": "active",
+    "relevance-score": 0.4,
+    "badge": 3,
+    "sound": "default"
+  },
+  "pm": {
+    "message_id": "card-statement",
+    "account_id": "gmail",
+    "enc": "O+ITfHjNSHyyFLC0Kskwb9WT5bJyybAOFCgoOu1idv3d/fdUST3fgj5WQEoqgq1Bg2OwPzz8TDzX49b8rn3DvyAf/pSmF5WTsdzbsZFsK0hBi25XFFzMADmL4ywepZENG9QNf5izqsbajBwGoc7cbt13dQpX5DEXXdz6qXT9myN8FoDBCKVGe9UNqFObEmdJZoaQk6rp5CgH1TgMxXwZ1RWLP71GJLYzG0TY48slSlC8ttFNU5KMK7ULyseP5RXJhkkrJMM0bygC5EIAeYIFL4LhNvptEvcYs8LSq6OtSH+COuE43F7BP7WV+8U+p5qyNH69eNXq6FrAIbYyjr6qM/BLJQCVKyiv11IXJcuo33znNtvtvfPAa32O9XlT6EH2wmeqFe4HtbfwxWBwOHS0GjFulaZZtzmKGlPgo5cKuHFa4+SBoVGxQiyXDfiXQjnJDIVGDGhIRYzF5MNbDvbGQR8spIXYyWA8l++YcaW92WSHE14pjmEer+nfIDMklJ6Yqt8W2INYCMh+4YTBootXpEd9/AGilpSORw6f0EMUceptkHclk+tUy6bA9CRonwooBwvqp4S6Pq/ocUpGX8S4hPxylMF2zkD59+k8HGlqsLAUK4NYVpzHFnO3gg==",
+    "sample": true
+  }
+}

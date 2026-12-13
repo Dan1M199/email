@@ -1,0 +1,22 @@
+{
+  "Simulator Target Bundle": "com.emaildan.dan",
+  "aps": {
+    "alert": {
+      "title": "Paper Mail",
+      "body": "New email"
+    },
+    "category": "DEFAULT",
+    "mutable-content": 1,
+    "thread-id": "outlook",
+    "interruption-level": "active",
+    "relevance-score": 0.4,
+    "badge": 3,
+    "sound": "default"
+  },
+  "pm": {
+    "message_id": "sprint-accepted",
+    "account_id": "outlook",
+    "enc": "Pc7jL1Q5PI5BXdmERi84hDcNvbNLnRoRDWvPXXdWJb7Iar+lkUiwLToudY6HDxr0xGQ9/68McFBhO6T+jLbIThE2U1L1Il6xAXB7qe9xjrWkanmPYb5GOKa8FO8MfbzbLqNlmW1MC88Fkrn93/A1NwtS6taYWtQqccJ3MS5c5nMC2EU7KuuKYJ4mz5e9xlMUxRzfUl4mNzGBm5aviPr66uXRmigZT4fdOUUPWKlgIG28XODX33t7A4NFQ5xzGjWawc76SLDnhl1KPkQ2k0+VqEMtVvuUqZeruwoeC19JwVM3UjpzGEOvIFM5PNeDOT4LR8Bp7wP3lXORUvSnjWXiZqflf3V+8MxAnZG6VthOTMHAaE3hVDl/17s4wtYjsa6n5eA0WC7Ouu/tuKlN1+gq15+n24h/3y+kSWcX38vIdMccxnNsxYUJZx6ggSDnncuSTAjWBYbteJ3bWRCDIdNeSJTeENYLllCVGIsf3v5oRdof4Hqlo87gDnLbkW8Qjf5xyyJyyH19z4Ukm1FQIDY7RSw9ScuHn4NxlKMBu7eRSTE7o5svjo8+42fs7hTbCtYeDCpOvGKd8A==",
+    "sample": true
+  }
+}

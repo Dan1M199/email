@@ -1139,3 +1139,28 @@ Stop after each milestone for Dan to review on a real iPhone in both themes.
 - Undo window is 5 s; testers sometimes miss it.
 - iOS 26.x simulators couldn't run interactive sessions, so iOS 26 is build-verified only; iPhone SE width (375) not re-checked since M1.
 - Priority spotlight widget, widget edit mode and shelf collapse strip (C3) are not built (M5 / M9).
+
+## Notifications
+
+Use style C in `Design/Paper-Mail-notifications.png`. The system supplies the communication avatar badge, stack, lock screen and action buttons. Group by account. The app, PaperMailNotificationService and PaperMailNotificationContent share PaperMailShared, its design tokens, icons, fonts, API client, the group.com.emaildan.dan container and an App ID prefix–scoped Keychain group. Never bundle the APNs signing key.
+
+**Permission and preferences.** Ask only after “Turn on alerts for priority mail” during onboarding or a deliberate action in Settings → Notifications. Denial shows “Notifications are off for Paper Mail” and Open Settings. Refresh APNs registration each authorized launch. POST /devices registers the installation over HTTPS and PATCH /devices/{id} syncs device preferences. Default to Priority only, all accounts enabled, Always notify VIPs on, Time Sensitive on and Needs you badge. Offer All new mail, Off, account switches, VIP email add/remove, Unread count and Off badges. Explain “Urgent mail can break through Focus.” Use system Notification settings for Focus and quiet hours. No separate schedule.
+
+**Delivery.** Only classified new inbox mail is eligible. Off and disabled accounts take precedence. Newsletters and promos require All new mail. Priority includes urgent and high, plus enabled VIPs. Urgent or actionable VIP mail may be time-sensitive when enabled. Receipts and shipping otherwise use passive delivery. Others are active. Relevance scores for urgent, high, normal and low are 1, 0.7, 0.4 and 0.1. Use default sounds until custom regular and priority .caf files ship. Set the badge from unread actionable mail, all unread mail, or zero. On read, archive or deletion send background content-available with pm.remove IDs and the updated badge. Locate delivered notifications by both request identifier and pm.message_id.
+
+**Privacy.** The worker signs APNs requests with ES256. The mutable alert outside the ciphertext reads “Paper Mail” and “New email”. Set aps.category and aps.thread-id. Include only the routing identifiers and enc inside pm. Each installation generates an AES-256 key once, stores it in the shared Keychain and uploads it at enrollment for encrypted storage. The envelope is base64(nonce || ciphertext || tag), authenticated against message_id:account_id:category. Encrypt sender, recipient, optional avatar URL, account name, subject, summary, priority, recipient count, reason, preview up to 600 characters, up to two suggested replies, reminder date and unsubscribe availability. Respect the 4096-byte APNs limit.
+
+**Service.** Set the sender as the title. Communication notifications don't show a subtitle, so the body opens with one “Account · subject” line, trimmed to `DS.Alert.headingCharacters`. The next line is the priority/needs-reply summary or the plain preview. Also set the account summary argument and thread, category, reply suggestions and reminder metadata. Use a contact thumbnail, then an HTTPS avatar within two seconds, then a 300 pt initials rendering with the inbox tint hash. Donate INSendMessageIntent with the sender, recipient and Paper Mail service name. Fall back to the generic alert on failure or expiry. Hidden preview is “New email”. Request “%u more from %@” where supported.
+
+**Long press.** Hide default content and enable interaction for all six categories at initial ratio 1.0. Use a continuous r28 day/night background, 16 pt padding and 12 pt gaps. Header has a 40 pt avatar, 16 pt extra-bold sender, muted 13 pt recipient/time line and outline account tag. Subject is Archivo Black 22 with 1.12 line height and −0.3 tracking. For priority and needs-reply mail show a green r22 summary, 14 pt padding, sparkle icon and up to two 38 pt reply capsules. For newsletters and promos show a soft reason card. Follow with Bitter Regular 15 at 1.55 line height for the preview. Unlocked suggested replies send once and show a check and Sent for 0.8 seconds. When locked, hand off to the app with the chosen reply prefilled after unlock. The preview follows Settings → Appearance, which the app writes to the App Group. The time shows as a fixed narrow relative value such as “8m ago”, not a live timer.
+
+| Category | First system action | Second system action |
+|---|---|---|
+| NEEDS_REPLY | Reply | Archive |
+| PEOPLE | Reply | Mark as Read |
+| BILL (including deadlines) | Remind me | Mark as Read |
+| RECEIPT (including shipping) | Archive | Mark as Read |
+| NEWSLETTER (including promos) | Archive | Unsubscribe |
+| DEFAULT | Archive | Mark as Read |
+
+Use system action icons. Require authentication for typed Reply and destructive Unsubscribe. Reply uses the receiving account, signature and quoted original. Remind me uses snooze, with the date shown in the body. Use a category-wide reply placeholder. Background actions reconcile the cache, badge and delivered alerts. Report failure with a local retry notice. Tapping the alert opens its message in the receiving account. Debug builds expose “Send test notification…” in Notifications with six encrypted fixtures in Tests/Push.

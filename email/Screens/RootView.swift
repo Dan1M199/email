@@ -8,6 +8,9 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(AppAppearance.storageKey) private var appearance = AppAppearance.system
+    @State private var alerts = PushNotifications.shared
+    @AppStorage("alertOnboardingSeen") private var alertOnboardingSeen = false
+    @State private var showAlertStep = false
     @State private var keyboardVisible = false
     @Namespace private var zoomNamespace
 
@@ -76,6 +79,45 @@ struct RootView: View {
                 UserDefaults.standard.set(Date.now.timeIntervalSince1970, forKey: Prefs.lastLooked)
             }
             if phase == .active { appearance.apply() }
+        }
+        .task(id: scenePhase) {
+            guard scenePhase == .active, let engine = store.sync else { return }
+            alerts.engine = engine
+            await alerts.activate()
+            if !alertOnboardingSeen, alerts.status == .notDetermined, alerts.destination == nil {
+                showAlertStep = true
+            }
+        }
+        .alert("Priority mail", isPresented: $showAlertStep) {
+            Button("Turn on alerts for priority mail") {
+                alertOnboardingSeen = true
+                alerts.preferences.level = "priority"
+                Task { await alerts.request() }
+            }
+            Button("Not now", role: .cancel) { alertOnboardingSeen = true }
+        } message: {
+            Text("Get an alert when an important email arrives.")
+        }
+        .onChange(of: store.connectedAccounts, initial: true) {
+            for account in store.connectedAccounts {
+                Envelope.defaults?.set(ComposeModel.signature(for: account.id), forKey: "signature." + account.id)
+            }
+        }
+        .task(id: alerts.destination?.id) {
+            guard let dest = alerts.destination else { return }
+            if store.mail(id: dest.message) == nil { await store.sync?.sync() }
+            guard !Task.isCancelled else { return }
+            alerts.destination = nil
+            guard let mail = store.mail(id: dest.message), mail.accountID == dest.account else {
+                toasts.showError("That email isn’t available.")
+                return
+            }
+            router.tab = .inbox
+            router.path = []
+            router.showFilter = false
+            router.endSelection()
+            store.selectAccount(.account(dest.account))
+            router.openMessage(dest.message, in: store.mails.filter { $0.accountID == dest.account }.map(\.id), prefill: dest.prefill)
         }
         .onChange(of: appearance, initial: true) { _, value in value.apply() }
         .onChange(of: store.errorNotice) { _, notice in

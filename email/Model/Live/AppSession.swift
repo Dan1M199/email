@@ -16,8 +16,13 @@ final class AppSession {
     var isSignedIn: Bool { token != nil }
 
     init() {
-        token = Keychain.read(Self.tokenKey)
         serverURL = UserDefaults.standard.url(forKey: Self.serverKey) ?? Self.defaultServer
+        token = Keychain.read(Self.tokenKey)
+        if token == nil, let previous = Keychain.read(Self.tokenKey, legacy: true),
+           Keychain.write(previous, for: Self.tokenKey) {
+            token = previous
+            Keychain.removeLegacyToken()
+        }
     }
 
     var api: APIClient {
@@ -55,7 +60,9 @@ final class AppSession {
     }
 
     func signOut() {
+        if token != nil { PushNotifications.shared.signedOut(api: api) }
         Keychain.delete(Self.tokenKey)
+        Keychain.removeLegacyToken()
         token = nil
     }
 

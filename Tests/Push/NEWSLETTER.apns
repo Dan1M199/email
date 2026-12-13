@@ -1,0 +1,22 @@
+{
+  "Simulator Target Bundle": "com.emaildan.dan",
+  "aps": {
+    "alert": {
+      "title": "Paper Mail",
+      "body": "New email"
+    },
+    "category": "NEWSLETTER",
+    "mutable-content": 1,
+    "thread-id": "gmail",
+    "interruption-level": "active",
+    "relevance-score": 0.1,
+    "badge": 3,
+    "sound": "default"
+  },
+  "pm": {
+    "message_id": "daily-deals",
+    "account_id": "gmail",
+    "enc": "la8bO2mVW5H5wsGsC15B24Mf9f2b08NXOQZMpOyD+G6xWK1nmHDml8R7fO3jd5oszEMYzZJJamr04OcbAOWrAvYzGhAiM4WE+9UmTmfXGRgcii5juoFTmOAtLnpsVWGkaSCKyi70QZgVUeDRo08kmb9iuw+GW8BBODb53SIBxbFGBQklYi15a2r/SJ9EzeUPmUVuMhKOGsYggYtxqE9+EZ5/nmCFxD96RoamfWqnRFeNdxrdrgmAPPlTTIzkcbbHqFejLvpUzQ9YmGqOrQnJR+OeXQHB+fx1K79PPwNO9E9W3lm/KRprZi7y7/F7KIy3kzRojw5S6UV+YQMHxHL5Bd+Us9+swUhwb9PmM5Ml9+AADfjw31E+4/TtVBRY2Ad/kCP+YaPWZgQma5WCP3D9rSkShdxXlrbcH8ywWXC9Inysp8fxQsNC1dX+Me6D9u1F9WjZNFGR2Qtyauzvir0LsXoI0w8Ew3kjYAQMDnbgLNDuBvVDU4QDB7N/2nnwZxr4iBT8nhuRCtfJbIGKaWbQbhta6RcjHExpMZ6Zu0WN1f299UhlEh/14f//NqLfD+QqokPxr4I3qeXpZFy8uF7QY4F03h+xTtdIbazF7D4KnZ7pieTwQYByPP77aPL/jbH+EtgHmL2ALS/Gj45CevVR",
+    "sample": true
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "Simulator Target Bundle": "com.emaildan.dan",
+  "aps": {
+    "alert": {
+      "title": "Paper Mail",
+      "body": "New email"
+    },
+    "category": "RECEIPT",
+    "mutable-content": 1,
+    "thread-id": "icloud",
+    "interruption-level": "passive",
+    "relevance-score": 0.4,
+    "badge": 3,
+    "sound": "default"
+  },
+  "pm": {
+    "message_id": "apple-receipt",
+    "account_id": "icloud",
+    "enc": "wokeQE9e2d2FXh+DFCgO9bzi+VZ9PBeFwFy9jJgfJ8/EaaMawPW61uRhG4RS1rB4vt4otZWBU5NeZ6BnnhMiE+wsGqP/lYg1ElQtLjPwCU3V1y/KJVGmWL30Y0h98fCGnOPCpFUuErOXWODI1pbDMNwxQC/tck0r4Zf768XOkM59dPJMB5bMC6F4DFwW+rlBvNswGI7mu7GzCw6bEGQAYBvd0PKJdlPZYarDA42Yusb+2DaWI3rFgJ+3IiK6wbvfl7hs7p4lAYJvCbXwbPbzJxJeh8jdG5PVLTVvVMLrTY4E2z3wPo+MoOdRC3su70mQpjfPISw9Ps42M2N5TEcSnUsBffz6xfesemOoa20hntfiEjidSuuVKVFqDsF3Guc+yll4DyXc2D1WpKZJBM0nrk5SKbdHOkCa0Ba/GVPcswlORCek+mYrD/cAjBDxvVA40s9s2FW1FlvwfM2lj8ySgKfxls35oXAQgakDs/A7jxqwcqW5+Fy8/n+9eDv0DHvm+iyDabG8ZfgtAgfJd9y0s47FiWwczXSVGd6FhVkjcR3AM+tYcYxynV2Udhdcy5XzyVvAmiVjZ61LXKkShnCbZLho6hpv5toPvxOVUnY=",
+    "sample": true
+  }
+}

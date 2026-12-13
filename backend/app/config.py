@@ -29,6 +29,11 @@ class Settings(BaseSettings):
 
     # Sign in with Apple: the app's bundle ID is the token audience.
     apple_bundle_id: str = "com.emaildan.dan"
+    apns_key_file: str = ""
+    apns_key_id: str = ""
+    apns_team_id: str = ""
+    apns_regular_sound: str = "default"
+    apns_priority_sound: str = "default"
     # Optional comma-separated allowlist of Apple user IDs. Empty: the first user owns the server.
     allowed_apple_subs: str = ""
 

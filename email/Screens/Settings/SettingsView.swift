@@ -224,8 +224,7 @@ struct SettingsDetailView: View {
         case .widgets:
             WidgetsPane()
         case .notifications:
-            chipGroup("Notify me about", NotificationLevel.allCases, selection: $notifications, title: \.title)
-            note("Priority only alerts you about urgent mail and VIPs who need a reply. Push arrives with M9.")
+            NotificationSettings().task { await PushNotifications.shared.refreshPermission() }
         case .aiSorting:
             chipGroup("AI sorting", [true, false], selection: $aiSorting) { $0 ? "On" : "Off" }
             note("When off, the Inbox card shows unread counts and Morning Drop is hidden. Nothing else changes.")
@@ -277,7 +276,7 @@ struct SettingsDetailView: View {
 }
 
 /// Single-select chips that wrap onto new lines.
-private struct FlowChips<Option: Hashable>: View {
+struct FlowChips<Option: Hashable>: View {
     let options: [Option]
     @Binding var selection: Option
     let title: (Option) -> String
