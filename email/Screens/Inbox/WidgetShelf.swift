@@ -5,8 +5,11 @@ import SwiftUI
 struct WidgetShelf: View {
     @AppStorage(Prefs.shelfLayout) private var layout = ShelfLayout.standard
     @State private var page: Int? = 0
-    @Environment(\.dynamicTypeSize) private var type
-    @State private var pageHeight = WidgetCard<EmptyView>.height
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Each page's own height, measured at its natural size (never stretched, so it can shrink back).
+    @State private var heights: [Int: CGFloat] = [:]
+
+    private var current: Int { min(page ?? 0, max(layout.pages.count - 1, 0)) }
 
     var body: some View {
         VStack(spacing: DS.Space.rowGap) {
@@ -14,15 +17,11 @@ struct WidgetShelf: View {
                 // Page gap equals the side margin so the next page never peeks in.
                 HStack(alignment: .top, spacing: DS.Space.screenH) {
                     ForEach(Array(layout.pages.enumerated()), id: \.offset) { index, page in
-                        ShelfPageView(page: page, height: pageHeight)
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
-                                // The hero can reflow from a column of chips to a row after first layout.
-                                if page == .wide(.needsYou) {
-                                    pageHeight = max(WidgetCard<EmptyView>.height, $0)
-                                } else if !layout.pages.contains(.wide(.needsYou)) {
-                                    pageHeight = max(pageHeight, $0)
-                                }
-                            }
+                        ShelfPageView(page: page)
+                            // Natural height, whatever the shelf's frame: the hero keeps its full size and
+                            // widgets their row, so pages never stretch each other.
+                            .fixedSize(horizontal: false, vertical: true)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[index] = $0 }
                             .containerRelativeFrame(.horizontal)
                             .id(index)
                     }
@@ -34,36 +33,34 @@ struct WidgetShelf: View {
             .scrollIndicators(.hidden)
             .contentMargins(.horizontal, DS.Space.screenH, for: .scrollContent)
             .padding(.horizontal, -DS.Space.screenH)
+            // The shelf is as tall as the page on screen (the hero is taller than a row of widgets).
+            .frame(height: heights[current] ?? WidgetCard<EmptyView>.height, alignment: .top)
+            .animation(DS.Motion.resolve(DS.Motion.standard, reduceMotion: reduceMotion), value: heights[current])
 
             if layout.pages.count > 1 {
-                PageDots(count: layout.pages.count, current: min(page ?? 0, layout.pages.count - 1))
+                PageDots(count: layout.pages.count, current: current)
             }
         }
-        .onChange(of: type) { pageHeight = WidgetCard<EmptyView>.height }
+        // Heights stay keyed by page: a page whose size changes reports again, and stale entries past the
+        // last page are never read.
         .onChange(of: layout) {
-            // Re-measure from scratch: a removed tall widget shouldn't leave the shelf tall.
-            pageHeight = WidgetCard<EmptyView>.height
             if (page ?? 0) >= layout.pages.count { page = 0 }
         }
     }
 }
 
-/// One page: a wide widget, or two squares (first `primary`, second `card`).
+/// One page: a wide widget, or two squares (first `primary`, second `card`), each one row high.
 struct ShelfPageView: View {
-    @Environment(\.dynamicTypeSize) private var type
     let page: ShelfPage
-    var height: CGFloat = WidgetCard<EmptyView>.height
 
     var body: some View {
         switch page {
         case let .wide(widget):
-            ShelfWidgetView(widget: widget, slot: .wide, height: height)
+            ShelfWidgetView(widget: widget, slot: .wide)
         case let .squares(first, second):
-            // A stacked pair can't feed its combined height back to each child.
-            let itemHeight = type.isAccessibilitySize ? WidgetCard<EmptyView>.height : height
             WidgetPair {
-                ShelfWidgetView(widget: first, slot: .square, fill: .primary, height: itemHeight)
-                ShelfWidgetView(widget: second, slot: .square, fill: .card, height: itemHeight)
+                ShelfWidgetView(widget: first, slot: .square, fill: .primary)
+                ShelfWidgetView(widget: second, slot: .square, fill: .card)
             }
         }
     }
@@ -224,43 +221,74 @@ struct UnreadByAccountWidget: View {
 
     var body: some View {
         let total = store.unreadCount(for: .all)
-        WidgetCard(fill: fill, shape: isWide ? .wide : .square, height: height, hasActions: true) {
-            WidgetLabel(title: "Unread")
-            Text(total.formatted())
-                .textStyle(.displayXL)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .padding(.top, DS.Space.s8)
-            Spacer(minLength: DS.Space.rowGap)
-            VStack(alignment: .leading, spacing: 0) {
-                // TODO(spec): with more than three accounts the square widget lists the first three.
-                ForEach(store.connectedAccounts.prefix(isWide ? 4 : 3)) { account in
-                    let count = store.unreadCount(for: .account(account.id))
-                    Button {
-                        withAnimation(DS.Motion.quick) { store.selectAccount(.account(account.id)) }
-                    } label: {
-                        HStack(spacing: DS.Space.s8) {
+        WidgetCard(fill: fill, shape: isWide ? .wide : .square, height: height, hasActions: isWide) {
+            if isWide {
+                // Total on the left, one tappable 44 pt row per account on the right: three rows fill the row.
+                HStack(alignment: .top, spacing: DS.Space.s24) {
+                    VStack(alignment: .leading, spacing: DS.Space.s8) {
+                        WidgetLabel(title: "Unread")
+                        totalText(total)
+                    }
+                    .fixedSize()
+                    VStack(alignment: .leading, spacing: 0) {
+                        // TODO(spec): with more than three accounts the wide widget lists the first three.
+                        ForEach(store.connectedAccounts.prefix(3)) { account in
+                            accountRow(account, total: total)
+                        }
+                    }
+                }
+            } else {
+                WidgetLabel(title: "Unread")
+                totalText(total)
+                    .padding(.top, DS.Space.s8)
+                Spacer(minLength: 0)
+                // Three mini bars (B4); the wide widget has the tappable rows.
+                VStack(alignment: .leading, spacing: DS.Space.tight) {
+                    // TODO(spec): with more than three accounts the square widget lists the first three.
+                    ForEach(store.connectedAccounts.prefix(3)) { account in
+                        HStack(spacing: DS.Space.s4) {
                             Text(account.name)
                                 .textStyle(DS.TextStyle.caption.weight(.semibold))
                                 .lineLimit(1)
-                                .frame(width: isWide ? 64 : nil, alignment: .leading)
-                            if isWide {
-                                bar(count: count, total: total)
-                            } else {
-                                Spacer(minLength: DS.Space.s4)
-                            }
-                            Text(count.formatted())
+                            Spacer(minLength: DS.Space.s4)
+                            Text(store.unreadCount(for: .account(account.id)).formatted())
                                 .textStyle(DS.TextStyle.caption.weight(.extraBold))
                                 .monospacedDigit()
                         }
-                        .frame(minHeight: DS.Size.minHit)
-                        .contentShape(Rectangle())
+                        .accessibilityElement(children: .combine)
                     }
-                    .buttonStyle(PressableStyle())
-                    .accessibilityLabel("\(account.name), \(count) unread")
                 }
             }
         }
+    }
+
+    private func totalText(_ total: Int) -> some View {
+        Text(total.formatted())
+            .textStyle(.displayXL)
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+    }
+
+    private func accountRow(_ account: ConnectedAccount, total: Int) -> some View {
+        let count = store.unreadCount(for: .account(account.id))
+        return Button {
+            withAnimation(DS.Motion.quick) { store.selectAccount(.account(account.id)) }
+        } label: {
+            HStack(spacing: DS.Space.s8) {
+                Text(account.name)
+                    .textStyle(DS.TextStyle.caption.weight(.semibold))
+                    .lineLimit(1)
+                    .frame(width: 64, alignment: .leading)
+                bar(count: count, total: total)
+                Text(count.formatted())
+                    .textStyle(DS.TextStyle.caption.weight(.extraBold))
+                    .monospacedDigit()
+            }
+            .frame(minHeight: DS.Size.minHit)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel("\(account.name), \(count) unread")
     }
 
     private func bar(count: Int, total: Int) -> some View {

@@ -73,7 +73,8 @@ public struct Envelope {
         mail = decoded
     }
 
-    public static var defaults: UserDefaults? { UserDefaults(suiteName: "group.com.emaildan.dan") }
+    /// Created once: each `UserDefaults(suiteName:)` sets up a new preferences source (and logs a CFPrefs warning).
+    public static let defaults = UserDefaults(suiteName: "group.com.emaildan.dan")
 
     public func reply(_ text: String) async throws {
         struct Reply: Encodable { var text, signature: String }

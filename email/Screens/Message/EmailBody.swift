@@ -26,7 +26,7 @@ enum EmailBodyLoader {
                 return EmailDocument(html: html, baseURL: nil)
             }
             let text = (body.text ?? mail.snippet).replacingOccurrences(of: "\r\n", with: "\n")
-            return EmailDocument(html: PlainTextEmail.html(text), baseURL: Bundle.main.bundleURL)
+            return EmailDocument(html: PlainTextEmail.html(text), baseURL: nil)
         }
         try await Task.sleep(for: .milliseconds(250))
         if let file = mail.htmlFile {
@@ -35,7 +35,7 @@ enum EmailBodyLoader {
             else { throw Unavailable() }
             return EmailDocument(html: html, baseURL: url.deletingLastPathComponent())
         }
-        return EmailDocument(html: PlainTextEmail.html(mail.body.joined(separator: "\n\n")), baseURL: Bundle.main.bundleURL)
+        return EmailDocument(html: PlainTextEmail.html(mail.body.joined(separator: "\n\n")), baseURL: nil)
     }
 }
 
@@ -47,12 +47,11 @@ enum PlainTextEmail {
             .components(separatedBy: "\n\n")
             .map { "<p>\(linkified($0).replacingOccurrences(of: "\n", with: "<br>"))</p>" }
             .joined()
-        let font = DS.Font.Face.bitterRegular.fileName
         return """
         <!DOCTYPE html><html><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <style>
-        @font-face { font-family: EmailBody; src: url('\(font).ttf'); }
+        @font-face { font-family: EmailBody; src: \(fontSource); }
         html, body { margin: 0; background: \(DS.Color.emailPaper.cssHex); }
         body { padding: \(Int(DS.Message.plainTextPadding))px; font-family: EmailBody, serif;
                font-size: \(Int(DS.Message.plainTextSize))px; line-height: \(DS.Message.plainTextLineHeight);
@@ -62,6 +61,15 @@ enum PlainTextEmail {
         </style></head><body>\(paragraphs)</body></html>
         """
     }
+
+    /// The body font inlined as a data URI, built once. A file base URL would make WebKit ask for read
+    /// access to the whole app bundle, which iOS refuses on device ("Could not create a sandbox extension").
+    private static let fontSource: String = {
+        let name = DS.Font.Face.bitterRegular.fileName
+        guard let url = Bundle.main.url(forResource: name, withExtension: "ttf"),
+              let data = try? Data(contentsOf: url) else { return "local('\(name)')" }
+        return "url(data:font/ttf;base64,\(data.base64EncodedString())) format('truetype')"
+    }()
 
     private static func escaped(_ text: String) -> String {
         text.replacingOccurrences(of: "&", with: "&amp;")
@@ -370,6 +378,9 @@ enum EmailWebViewPool {
     /// Spins up the web process ahead of the first email (called once the app is on screen).
     static func prewarm() {
         guard idle.isEmpty else { return }
+        // Also start WebKit's networking process now (about 1.3 s cold on device), so the first email's
+        // remote images don't wait for it.
+        WKWebsiteDataStore.default().fetchDataRecords(ofTypes: [WKWebsiteDataTypeMemoryCache]) { _ in }
         let webView = make()
         webView.loadHTMLString("", baseURL: nil)
         idle.append(webView)

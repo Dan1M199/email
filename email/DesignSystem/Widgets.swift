@@ -19,6 +19,7 @@ struct WidgetCard<Content: View>: View {
     var height: CGFloat = Self.height
     var hasActions = false
     @ViewBuilder var content: () -> Content
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -26,9 +27,12 @@ struct WidgetCard<Content: View>: View {
         }
         .padding(DS.Space.cardPadAnswer)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .frame(minHeight: height, alignment: .topLeading)
+        // Exactly one shelf row (B4: squares 169×169, wide 350×169). Only accessibility sizes let it grow,
+        // so a tall neighbour or a long line can never stretch a widget off the grid.
+        .frame(minHeight: height, maxHeight: type.isAccessibilitySize ? nil : height, alignment: .topLeading)
         .foregroundStyle(textColor)
         .background(fillColor, in: .ds(DS.Radius.r30))
+        .clipShape(.ds(DS.Radius.r30))
         .accessibilityElement(children: hasActions ? .contain : .combine)
     }
 }

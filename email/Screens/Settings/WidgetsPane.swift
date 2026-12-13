@@ -9,8 +9,8 @@ struct WidgetsPane: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var gallery: GalleryTarget?
     @State private var page: Int? = 0
-    @Environment(\.dynamicTypeSize) private var type
-    @State private var pageHeight = WidgetCard<EmptyView>.height
+    /// Each page's natural height; the shelf follows the page on screen, as on the Inbox.
+    @State private var heights: [Int: CGFloat] = [:]
 
     var body: some View {
         VStack(spacing: DS.Space.s16) {
@@ -35,9 +35,7 @@ struct WidgetsPane: View {
         .frame(maxWidth: .infinity)
         .animation(DS.Motion.standard, value: layout)
         .animation(DS.Motion.standard, value: showShelf)
-        .onChange(of: type) { pageHeight = WidgetCard<EmptyView>.height }
         .onChange(of: layout) {
-            pageHeight = WidgetCard<EmptyView>.height
             if (page ?? 0) >= layout.pages.count { page = layout.pages.count - 1 }
         }
         .sheet(item: $gallery) { target in
@@ -60,6 +58,8 @@ struct WidgetsPane: View {
                 HStack(alignment: .top, spacing: DS.Space.s32) {
                     ForEach(Array(layout.pages.enumerated()), id: \.offset) { index, page in
                         editablePage(index: index, page: page)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[index] = $0 }
                             .containerRelativeFrame(.horizontal)
                             .id(index)
                     }
@@ -73,6 +73,9 @@ struct WidgetsPane: View {
             .scrollClipDisabled()
             .contentMargins(.horizontal, DS.Space.screenH, for: .scrollContent)
             .padding(.horizontal, -DS.Space.screenH)
+            .frame(height: heights[min(page ?? 0, max(layout.pages.count - 1, 0))] ?? WidgetCard<EmptyView>.height,
+                   alignment: .top)
+            .animation(reduceMotion ? DS.Motion.reduced : DS.Motion.standard, value: page)
 
             if layout.pages.count > 1 {
                 PageDots(count: layout.pages.count, current: min(page ?? 0, layout.pages.count - 1))
@@ -93,8 +96,6 @@ struct WidgetsPane: View {
                 }
             }
         }
-        // Every page matches the tallest, as on the Inbox.
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = max(pageHeight, $0) }
         .overlay(alignment: .topLeading) { removeBadge(index: index, page: page) }
         .modifier(Jiggle(isOn: !reduceMotion, startsLeft: index.isMultiple(of: 2)))
     }
@@ -103,8 +104,7 @@ struct WidgetsPane: View {
         Button {
             gallery = .replace(page: page, slot: slot, shape: shape)
         } label: {
-            ShelfWidgetView(widget: widget, slot: shape, fill: fill,
-                            height: type.isAccessibilitySize && shape == .square ? WidgetCard<EmptyView>.height : pageHeight)
+            ShelfWidgetView(widget: widget, slot: shape, fill: fill)
                 .allowsHitTesting(false)
                 .contentShape(.ds(DS.Radius.r30))
         }
