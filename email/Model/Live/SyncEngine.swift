@@ -39,6 +39,12 @@ final class SyncEngine {
     @ObservationIgnored private var confirmedAt: [String: Date] = [:]
     /// Body downloads in flight, shared by prefetch and open so a message is never fetched twice.
     @ObservationIgnored private var bodyTasks: [String: Task<BodyDTO, Error>] = [:]
+    /// Messages whose body is already in the SwiftData cache. Rows ask on every appearance, so this
+    /// answers without a main-thread fetch (which would also load the row's whole HTML).
+    @ObservationIgnored private var cachedBodyIDs: Set<String> = []
+    /// Bodies of mail that has no cache row (folders read from the server), so scrolling back to one
+    /// doesn't download it again. Small and cleared when full.
+    @ObservationIgnored private var uncachedBodies: [String: BodyDTO] = [:]
     /// Rows that came into view, newest last; only the latest few are kept (scrolled-past ones drop).
     @ObservationIgnored private var prefetchQueue: [String] = []
     @ObservationIgnored private var prefetchesRunning = 0
@@ -67,7 +73,11 @@ final class SyncEngine {
     private func loadCache() {
         let accounts = (try? context.fetch(FetchDescriptor<CachedAccount>(sortBy: [SortDescriptor(\.order)]))) ?? []
         store.connectedAccounts = ConnectedAccount.named(accounts.compactMap(\.dto).map(Self.account))
-        let rows = (try? context.fetch(FetchDescriptor<CachedMessage>(predicate: #Predicate { !$0.hidden }))) ?? []
+        var descriptor = FetchDescriptor<CachedMessage>(predicate: #Predicate { !$0.hidden })
+        // Leave every message's HTML on disk: only the open message needs it.
+        descriptor.propertiesToFetch = [\.id, \.payload, \.bodyFetched, \.bodyText]
+        let rows = (try? context.fetch(descriptor)) ?? []
+        cachedBodyIDs = Set(rows.lazy.filter(\.bodyFetched).map(\.id))
         store.replaceAll(rows.compactMap { row in row.dto.map { Self.mail($0, body: row.bodyText) } })
     }
 
@@ -84,6 +94,8 @@ final class SyncEngine {
         confirmedAt = [:]
         bodyTasks.values.forEach { $0.cancel() }
         bodyTasks = [:]
+        cachedBodyIDs = []
+        uncachedBodies = [:]
         prefetchQueue = []
     }
 
@@ -305,7 +317,7 @@ final class SyncEngine {
 
     /// The email as sent: cached after the first download. A prefetch already under way is joined.
     func body(for mailID: String) async throws -> BodyDTO {
-        if let cached = cachedBody(mailID) { return cached }
+        if let cached = uncachedBodies[mailID] ?? cachedBody(mailID) { return cached }
         if let running = bodyTasks[mailID] { return try await running.value }
         let task = Task<BodyDTO, Error> { [api] in try await api.get("/v1/messages/\(mailID)/body") }
         bodyTasks[mailID] = task
@@ -317,12 +329,17 @@ final class SyncEngine {
             row.bodyHTML = body.html
             row.bodyText = body.text
             try? context.save()
+            cachedBodyIDs.insert(mailID)
+        } else {
+            if uncachedBodies.count >= Self.uncachedBodyLimit { uncachedBodies.removeAll() }
+            uncachedBodies[mailID] = body
         }
         store.setBodyText(mailID, body.text)
         return body
     }
 
     private func cachedBody(_ mailID: String) -> BodyDTO? {
+        guard cachedBodyIDs.contains(mailID) else { return nil }
         let id = mailID
         guard let row = try? context.fetch(FetchDescriptor<CachedMessage>(predicate: #Predicate { $0.id == id })).first,
               row.bodyFetched else { return nil }
@@ -333,7 +350,7 @@ final class SyncEngine {
     /// message is usually ready before it opens. Two at a time, latest rows first; `urgent` (a finger
     /// is on the row) jumps the queue.
     func prefetchBody(_ mailID: String, urgent: Bool = false) {
-        guard bodyTasks[mailID] == nil, cachedBody(mailID) == nil else { return }
+        guard bodyTasks[mailID] == nil, !cachedBodyIDs.contains(mailID), uncachedBodies[mailID] == nil else { return }
         prefetchQueue.removeAll { $0 == mailID }
         prefetchQueue.append(mailID)
         if prefetchQueue.count > Self.prefetchDepth { prefetchQueue.removeFirst(prefetchQueue.count - Self.prefetchDepth) }
@@ -346,6 +363,7 @@ final class SyncEngine {
     }
 
     private static let prefetchDepth = 10
+    private static let uncachedBodyLimit = 40
     private static let prefetchConcurrency = 2
 
     private func pumpPrefetch() {
@@ -405,7 +423,7 @@ final class SyncEngine {
         // Keep the cache in step, so a relaunch shows the new name before the next sync.
         let id = accountID
         if let row = try? context.fetch(FetchDescriptor<CachedAccount>(predicate: #Predicate { $0.id == id })).first {
-            row.payload = (try? JSONEncoder().encode(dto)) ?? row.payload
+            row.payload = (try? CachePayload.encoder.encode(dto)) ?? row.payload
             try? context.save()
         }
     }

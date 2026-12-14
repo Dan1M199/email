@@ -2,7 +2,9 @@ import Foundation
 
 // MARK: - Wire types (backend/app/schemas.py)
 
-struct AccountDTO: Codable, Hashable {
+// Plain data, nonisolated so the SwiftData cache models (which are nonisolated) can encode them.
+
+nonisolated struct AccountDTO: Codable, Hashable {
     let id: String
     let provider: String
     let email: String
@@ -12,13 +14,13 @@ struct AccountDTO: Codable, Hashable {
     let lastSyncAt: Date?
 }
 
-struct AddressDTO: Codable, Hashable {
+nonisolated struct AddressDTO: Codable, Hashable {
     let name: String
     let email: String
 }
 
 /// SPEC A3 classification. Null until M5 runs the classifier.
-struct ClassificationDTO: Codable, Hashable {
+nonisolated struct ClassificationDTO: Codable, Hashable {
     var category: String?
     var priority: String?
     var needsAction: String?
@@ -29,7 +31,7 @@ struct ClassificationDTO: Codable, Hashable {
     var draftReply: String?
 }
 
-struct MessageDTO: Codable, Hashable {
+nonisolated struct MessageDTO: Codable, Hashable {
     let id: String
     let accountId: String
     let provider: String

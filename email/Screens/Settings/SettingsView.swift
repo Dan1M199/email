@@ -683,8 +683,8 @@ private struct SwipePresetOption: View {
             HStack(spacing: DS.Space.inner) {
                 SwipeRow(
                     id: "settings-swipe-\(preset.rawValue)",
-                    trailing: preset.slots.reversed().map(Self.pill),
-                    openID: .constant(nil),
+                    trailing: preset.slots.reversed().map { Self.pill($0) },
+                    isOpen: .constant(false),
                     isEnabled: false,
                     previewReveal: Self.reveal
                 ) {
