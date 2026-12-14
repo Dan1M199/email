@@ -539,7 +539,7 @@ struct LetterWidget: View {
     /// Company domains: any non-personal domain that's written from 2 or more addresses (orders@,
     /// account@, news@…). A person at a firm writes from one.
     private static func busyDomains(_ mails: [Mail]) -> Set<String> {
-        let addresses = Dictionary(grouping: mails, by: domain(of:)).mapValues { Set($0.map { $0.fromEmail.lowercased() }).count }
+        let addresses = Dictionary(grouping: mails) { domain(of: $0) }.mapValues { Set($0.map { $0.fromEmail.lowercased() }).count }
         return Set(addresses.filter { $0.value >= 2 && !personalDomains.contains($0.key) }.keys)
     }
 
@@ -635,7 +635,8 @@ struct ArrivalClockWidget: View {
 
     private static func hours(_ mails: [Mail]) -> [Double] {
         var counts = [Double](repeating: 0, count: 24)
-        for mail in mails { counts[Calendar.current.component(.hour, from: mail.receivedAt)] += 1 }
+        let calendar = Calendar.current
+        for mail in mails { counts[calendar.component(.hour, from: mail.receivedAt)] += 1 }
         return counts
     }
 

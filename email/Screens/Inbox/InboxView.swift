@@ -301,34 +301,20 @@ struct InboxView: View {
     }
 
     /// C4.4: "4 selected", Select all in view, Done.
+    /// The Inbox itself never reads `selectedIDs`: the count and Select all are their own views, so a
+    /// tap redraws them and the rows it changed, not the whole list.
     private func selectionHeader(ids: [String]) -> some View {
-        let allSelected = !ids.isEmpty && Set(ids).isSubset(of: router.selectedIDs)
-        return VStack(alignment: .leading, spacing: DS.Space.tight) {
+        VStack(alignment: .leading, spacing: DS.Space.tight) {
             HStack(alignment: .center, spacing: DS.Space.inner) {
-                PageTitleText(title: LocalizedStringKey(selectionTitle))
-                    .contentTransition(.numericText())
+                SelectionCount { PageTitleText(title: LocalizedStringKey($0)).contentTransition(.numericText()) }
                 Spacer(minLength: 0)
                 doneButton.fixedSize()
             }
-            Button {
-                withAnimation(DS.Motion.quick) {
-                    router.selectedIDs = allSelected ? [] : Set(ids)
-                }
-            } label: {
-                Text(allSelected ? "Deselect all" : "Select all in view")
-                    .textStyle(DS.TextStyle.pageSubline)
-                    .foregroundStyle(DS.Color.link)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            SelectAllButton(ids: ids)
         }
         // The title area isn't "empty space": taps here must not end selection.
         .contentShape(Rectangle())
         .onTapGesture {}
-    }
-
-    private var selectionTitle: String {
-        router.selectedIDs.isEmpty ? "Select" : "\(router.selectedIDs.count) selected"
     }
 
     private var doneButton: some View {
@@ -377,10 +363,7 @@ struct InboxView: View {
     private var compactBar: some View {
         ZStack {
             if router.isSelecting {
-                Text(selectionTitle)
-                    .textStyle(.cardTitle)
-                    .lineLimit(1)
-                    .contentTransition(.numericText())
+                SelectionCount { Text($0).textStyle(.cardTitle).lineLimit(1).contentTransition(.numericText()) }
                     .padding(.horizontal, DS.Size.barItem + DS.Space.screenH)
                     .frame(minHeight: DS.Size.minHit)
                     .accessibilityAddTraits(.isHeader)
@@ -1015,5 +998,39 @@ struct AvatarColumnPanGesture: UIGestureRecognizerRepresentable {
         ) -> Bool {
             otherGestureRecognizer.view is UIScrollView && otherGestureRecognizer is UIPanGestureRecognizer
         }
+    }
+}
+
+// MARK: - Selection header pieces
+
+/// "Select" / "4 selected", built by `content`. It reads the selection in its own body.
+private struct SelectionCount<Content: View>: View {
+    @Environment(Router.self) private var router
+    @ViewBuilder let content: (String) -> Content
+
+    var body: some View {
+        let count = router.selectedIDs.count
+        content(count == 0 ? "Select" : "\(count) selected")
+    }
+}
+
+/// C4.4: "Select all in view" / "Deselect all" for the rows the Inbox shows.
+private struct SelectAllButton: View {
+    @Environment(Router.self) private var router
+    let ids: [String]
+
+    var body: some View {
+        let allSelected = !ids.isEmpty && Set(ids).isSubset(of: router.selectedIDs)
+        Button {
+            withAnimation(DS.Motion.quick) {
+                router.selectedIDs = allSelected ? [] : Set(ids)
+            }
+        } label: {
+            Text(allSelected ? "Deselect all" : "Select all in view")
+                .textStyle(DS.TextStyle.pageSubline)
+                .foregroundStyle(DS.Color.link)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }

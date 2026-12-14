@@ -121,7 +121,6 @@ public struct Envelope {
         let limit = DS.Alert.headingCharacters
         result.body = (heading.count > limit ? String(heading.prefix(limit - 1)) + "…" : heading) + "\n" + body
         result.threadIdentifier = account
-        result.summaryArgument = mail.account
         result.userInfo["suggested_replies"] = mail.replies
         result.userInfo["message_id"] = id
         result.userInfo["account_id"] = account

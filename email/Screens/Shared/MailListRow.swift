@@ -34,16 +34,18 @@ struct MailListRow: View {
         folder == .role(.sent) || folder == .role(.drafts)
     }
 
-    private var isSelected: Bool { router.selectedIDs.contains(mail.id) }
+    /// This row's slice of the selection and the open swipe, so other rows' taps don't redraw it.
+    private var rowState: Router.RowState { router.row(mail.id) }
+
+    private var isSelected: Bool { rowState.isSelected }
 
     var body: some View {
-        @Bindable var router = router
-
+        let state = rowState
         SwipeRow(
             id: mail.id,
             leading: leadingActions.compactMap(pill),
             trailing: trailingActions.compactMap(pill),
-            openID: $router.openSwipeID,
+            isOpen: Binding(get: { state.isSwipeOpen }, set: { [router, id = mail.id] in router.setSwipeOpen($0, for: id) }),
             isEnabled: !router.isSelecting
         ) {
             rowButton

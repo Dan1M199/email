@@ -3,7 +3,7 @@ import SwiftData
 
 /// One change to mail, as the backend's /v1/messages/actions understands it. Every store mutation that
 /// should reach the provider becomes one of these, queued in the outbox until the server confirms (C13).
-struct MailOp: Codable, Equatable {
+nonisolated struct MailOp: Codable, Equatable {
     enum Kind: String, Codable {
         case archive, unarchive, trash, untrash, read, unread, pin, unpin, snooze, unsnooze, move, unmove
     }
@@ -93,6 +93,13 @@ enum Removal: Hashable {
 
 // MARK: - SwiftData cache (SPEC A4)
 
+/// One coder pair for every cache payload: launch decodes every cached message, and each sync encodes
+/// every changed one, so a fresh coder per row adds up.
+nonisolated enum CachePayload {
+    static let encoder = JSONEncoder()
+    static let decoder = JSONDecoder()
+}
+
 /// A synced message as the server last described it, with local changes applied on top.
 /// `hidden` rows were removed here (archive, delete, move) but the server hasn't confirmed yet,
 /// so Undo can still bring them back.
@@ -113,16 +120,16 @@ final class CachedMessage {
         accountID = dto.accountId
         receivedAt = dto.receivedAt
         hidden = false
-        payload = try JSONEncoder().encode(dto)
+        payload = try CachePayload.encoder.encode(dto)
         bodyFetched = false
     }
 
     var dto: MessageDTO? {
-        try? JSONDecoder().decode(MessageDTO.self, from: payload)
+        try? CachePayload.decoder.decode(MessageDTO.self, from: payload)
     }
 
     func update(_ dto: MessageDTO) {
-        guard let data = try? JSONEncoder().encode(dto), data != payload else { return }
+        guard let data = try? CachePayload.encoder.encode(dto), data != payload else { return }
         payload = data
         receivedAt = dto.receivedAt
     }
@@ -137,11 +144,11 @@ final class CachedAccount {
     init(dto: AccountDTO, order: Int) throws {
         id = dto.id
         self.order = order
-        payload = try JSONEncoder().encode(dto)
+        payload = try CachePayload.encoder.encode(dto)
     }
 
     var dto: AccountDTO? {
-        try? JSONDecoder().decode(AccountDTO.self, from: payload)
+        try? CachePayload.decoder.decode(AccountDTO.self, from: payload)
     }
 }
 
@@ -153,11 +160,11 @@ final class PendingOp {
 
     init(op: MailOp) throws {
         createdAt = .now
-        payload = try JSONEncoder().encode(op)
+        payload = try CachePayload.encoder.encode(op)
     }
 
     var op: MailOp? {
-        try? JSONDecoder().decode(MailOp.self, from: payload)
+        try? CachePayload.decoder.decode(MailOp.self, from: payload)
     }
 }
 

@@ -60,9 +60,70 @@ final class Router {
 
     /// Multi-select (C4.4). While selecting, the selection bar replaces the tab bar.
     var isSelecting = false
-    var selectedIDs: Set<String> = []
+    /// Observed as a whole (selection bar, header count). Rows watch `row(_:)` instead, so a tap
+    /// redraws only the rows whose state changed.
+    var selectedIDs: Set<String> {
+        get {
+            access(keyPath: \.selectedIDs)
+            return selection
+        }
+        set {
+            guard newValue != selection else { return }
+            withMutation(keyPath: \.selectedIDs) {
+                let changed = selection.symmetricDifference(newValue)
+                selection = newValue
+                for id in changed { rowStates[id]?.isSelected = newValue.contains(id) }
+            }
+        }
+    }
     /// The one swipe row allowed to rest open (C4.2: swiping one row closes any other).
-    var openSwipeID: String?
+    var openSwipeID: String? {
+        get {
+            access(keyPath: \.openSwipeID)
+            return openSwipe
+        }
+        set {
+            guard newValue != openSwipe else { return }
+            withMutation(keyPath: \.openSwipeID) {
+                if let openSwipe { rowStates[openSwipe]?.isSwipeOpen = false }
+                openSwipe = newValue
+                if let newValue { rowStates[newValue]?.isSwipeOpen = true }
+            }
+        }
+    }
+    @ObservationIgnored private var selection: Set<String> = []
+    @ObservationIgnored private var openSwipe: String?
+    /// One per row ever shown; kept for the session (a few bytes each) so a row never holds a stale one.
+    @ObservationIgnored private var rowStates: [String: RowState] = [:]
+
+    /// A message row's slice of `selectedIDs` and `openSwipeID`.
+    @Observable
+    final class RowState {
+        fileprivate(set) var isSelected: Bool
+        fileprivate(set) var isSwipeOpen: Bool
+
+        fileprivate init(isSelected: Bool, isSwipeOpen: Bool) {
+            self.isSelected = isSelected
+            self.isSwipeOpen = isSwipeOpen
+        }
+    }
+
+    /// The row's own state. Reading it observes only that row, not the whole selection.
+    func row(_ id: String) -> RowState {
+        if let state = rowStates[id] { return state }
+        let state = RowState(isSelected: selection.contains(id), isSwipeOpen: openSwipe == id)
+        rowStates[id] = state
+        return state
+    }
+
+    /// A row's swipe opened or closed; opening one closes any other.
+    func setSwipeOpen(_ open: Bool, for id: String) {
+        if open {
+            openSwipeID = id
+        } else if openSwipe == id {
+            openSwipeID = nil
+        }
+    }
     /// Messages waiting on a destination or a snooze time; non-empty presents the matching sheet.
     var moveRequest: [String] = []
     /// The folder the mail in `moveRequest` is shown in (Move takes it out of there).

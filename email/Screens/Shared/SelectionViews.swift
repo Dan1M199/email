@@ -14,14 +14,11 @@ struct SelectionBar: View {
         MailActions(store: store, undo: undo, router: router, reduceMotion: reduceMotion, folder: store.mailbox.folder)
     }
 
-    /// Selected IDs in list order, skipping anything removed meanwhile.
-    private var ids: [String] {
-        store.visibleMails.map(\.id).filter(router.selectedIDs.contains)
-    }
-
     var body: some View {
-        let ids = ids
-        let selected = ids.compactMap(store.mail(id:))
+        // Selected mail in list order, skipping anything removed meanwhile (one pass, no lookups).
+        let chosen = router.selectedIDs
+        let selected = store.visibleMails.filter { chosen.contains($0.id) }
+        let ids = selected.map(\.id)
         let anyUnread = selected.contains(where: \.isUnread)
         let allPinned = !selected.isEmpty && selected.allSatisfy(\.isPinned)
 

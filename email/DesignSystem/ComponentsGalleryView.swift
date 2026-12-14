@@ -294,7 +294,7 @@ struct ComponentsGalleryView: View {
             id: "gallery-\(action.rawValue)-\(offset)",
             leading: fromLeading ? [pill] : [],
             trailing: fromLeading ? [] : [pill],
-            openID: .constant(nil),
+            isOpen: .constant(false),
             previewReveal: fromLeading ? offset : -offset
         ) {
             MessageRow(message: rows[2])

@@ -21,14 +21,15 @@ struct SwipePill: Identifiable {
 /// - Short swipe (≥ 25% of the width) rests open on the revealed pills.
 /// - Full swipe (≥ 55%) arms the outermost action with a `.selection` tick; releasing runs it.
 ///   Dragging back under 55% disarms it (another tick).
-/// - Only one row rests open at a time (`openID`).
+/// - Only one row rests open at a time: `isOpen` turns false when another row opens.
 struct SwipeRow<Content: View>: View {
     let id: String
     /// Revealed by swiping right. The first pill is the full-swipe action.
     var leading: [SwipePill] = []
     /// Revealed by swiping left. The last pill (outermost) is the full-swipe action.
     var trailing: [SwipePill] = []
-    @Binding var openID: String?
+    /// True while this row rests open; the owner sets it false to close the row.
+    @Binding var isOpen: Bool
     var isEnabled = true
     /// Components gallery only: start revealed by this fraction of the row width (negative = swiped left).
     var previewReveal: CGFloat = 0
@@ -72,8 +73,8 @@ struct SwipeRow<Content: View>: View {
                 )
             )
             .sensoryFeedback(.selection, trigger: isArmed)
-            .onChange(of: openID) { _, newValue in
-                if newValue != id && offset != 0 && !isDragging && !isExiting { close() }
+            .onChange(of: isOpen) { _, open in
+                if !open && offset != 0 && !isDragging && !isExiting { close() }
             }
             .onChange(of: isEnabled) { _, enabled in
                 if !enabled && offset != 0 { close() }
@@ -160,7 +161,7 @@ struct SwipeRow<Content: View>: View {
     private func began() {
         isDragging = true
         dragStart = offset
-        openID = id
+        isOpen = true
     }
 
     private func changed(_ translation: CGFloat) {
@@ -194,7 +195,7 @@ struct SwipeRow<Content: View>: View {
         withAnimation(DS.Motion.resolve(DS.Motion.standard, reduceMotion: reduceMotion)) {
             offset = target
         }
-        if target == 0, openID == id { openID = nil }
+        if target == 0, isOpen { isOpen = false }
     }
 
     private func close() {
@@ -218,7 +219,7 @@ struct SwipeRow<Content: View>: View {
             if !reduceMotion { offset = exitX }
         } completion: {
             pill.action()
-            if openID == id { openID = nil }
+            if isOpen { isOpen = false }
             // If the row is still here (the action didn't remove it), bring it back.
             Task {
                 try? await Task.sleep(for: .milliseconds(600))
