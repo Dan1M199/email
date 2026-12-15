@@ -1,2 +1,5 @@
 # Xcode per-user state (window layout, scheme order)
 xcuserdata/
+
+# Finder folder metadata
+.DS_Store
