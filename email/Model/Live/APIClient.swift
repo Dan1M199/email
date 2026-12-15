@@ -72,6 +72,7 @@ struct ConnectDTO: Decodable {
 }
 
 struct BodyDTO: Codable {
+    var authentication: [String: String]? = nil
     let html: String?
     let text: String?
 }

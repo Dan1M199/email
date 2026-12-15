@@ -2,6 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>CFBundleURLTypes</key><array><dict>
+        <key>CFBundleURLSchemes</key><array><string>papermail</string></array>
+    </dict></array>
     <key>PMKeychainGroup</key><string>$(AppIdentifierPrefix)com.emaildan.dan.shared</string>
     <key>PMEnvironment</key><string>$(APNS_ENVIRONMENT)</string>
     <key>PMServerURL</key><string>$(PM_SERVER_URL)</string>

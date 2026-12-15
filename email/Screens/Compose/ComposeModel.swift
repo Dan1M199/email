@@ -30,6 +30,15 @@ final class ComposeModel {
         case shorter, warmer, formal
         var id: String { rawValue }
         var title: String { rawValue.capitalized }
+
+        /// Every refine is a quick rewrite the on-device model can try first (A3).
+        var onDevice: OnDeviceWriter.Style? {
+            switch self {
+            case .shorter: .shorter
+            case .warmer: .warmer
+            case .formal: .formal
+            }
+        }
     }
 
     enum PickerRequest: Identifiable, Equatable {
@@ -519,24 +528,23 @@ final class ComposeModel {
     }
 
     private func stream(_ request: ComposeAPI.DraftRequest) async {
-        var text = ""
-        var lastFlush = ContinuousClock.now
-        let pieces = api?.streamDraft(request) ?? Self.previewStream(request)
-        do {
-            for try await piece in pieces {
-                try Task.checkCancellation()
-                text += piece
-                if ContinuousClock.now - lastFlush >= DS.Compose.streamFlush {
-                    editor.replaceUserRegion(with: text)
-                    editor.scrollToTop()
-                    lastFlush = .now
+        // A3: a quick rewrite of a short draft runs on-device first. Any failure there (model
+        // unavailable, guardrail, unsupported language, empty answer) falls back to the backend,
+        // which rewrites the body from scratch, so a partial on-device attempt never sticks.
+        if let style = request.refine.flatMap(Refine.init(rawValue:))?.onDevice,
+           let previous = request.previousDraft, OnDeviceWriter.shared.canRewrite(previous) {
+            do {
+                if try await show(OnDeviceWriter.shared.rewrite(previous, style: style), cumulative: true) {
+                    return finishDraft()
                 }
+            } catch {
+                guard !(error is CancellationError), !Task.isCancelled else { return }
             }
+        }
+        do {
+            _ = try await show(api?.streamDraft(request) ?? Self.previewStream(request), cumulative: false)
             guard !Task.isCancelled else { return }
-            editor.replaceUserRegion(with: text)
-            editor.scrollToTop()
-            ai = .pending
-            AccessibilityNotification.Announcement("Draft written by AI, editable").post()
+            finishDraft()
         } catch is CancellationError {
             return
         } catch {
@@ -545,6 +553,35 @@ final class ComposeModel {
             aiError = (error as? ComposeAPI.AIError)?.errorDescription ?? ComposeAPI.AIError.failed.errorDescription
             ai = .prompt
         }
+    }
+
+    /// Streams text into the body, flushing at most every `streamFlush`. `cumulative` streams send the
+    /// whole text so far (on-device snapshots); the others send pieces to append (server-sent events).
+    /// Returns false when nothing but whitespace arrived.
+    private func show(_ stream: AsyncThrowingStream<String, Error>, cumulative: Bool) async throws -> Bool {
+        var text = ""
+        var lastFlush = ContinuousClock.now
+        for try await piece in stream {
+            try Task.checkCancellation()
+            text = cumulative ? piece : text + piece
+            if ContinuousClock.now - lastFlush >= DS.Compose.streamFlush {
+                editor.replaceUserRegion(with: text)
+                editor.scrollToTop()
+                lastFlush = .now
+            }
+        }
+        try Task.checkCancellation()
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        editor.replaceUserRegion(with: cumulative ? text.trimmingCharacters(in: .whitespacesAndNewlines) : text)
+        editor.scrollToTop()
+        return true
+    }
+
+    /// The draft is in place (state 6). Warm the on-device model now so a refine chip answers quickly.
+    private func finishDraft() {
+        ai = .pending
+        AccessibilityNotification.Announcement("Draft written by AI, editable").post()
+        if OnDeviceWriter.shared.canRewrite(editor.userText) { OnDeviceWriter.shared.prewarm() }
     }
 
     /// Use this draft (or Send while it's pending): the outline and tag go, the text stays.

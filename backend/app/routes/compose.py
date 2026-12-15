@@ -14,6 +14,7 @@ from sqlalchemy import select
 
 from .. import crypto, providers
 from ..common import PROVIDER_NAMES, ProviderError, ReauthRequired
+from ..ai_budget import BudgetReached
 from ..compose_ai import AINotConfigured, DraftRequest, stream_draft
 from ..models import Account, Message
 from ..schemas import ComposeDraftIn, ContactOut, DraftIn, DraftOut
@@ -193,10 +194,12 @@ async def compose_draft(body: ComposeDraftIn, user: CurrentUser, session: DBSess
     # Pull the first piece before answering, so a missing key is a plain 503 rather than a broken stream.
     try:
         first = await anext(chunks, None)
+    except BudgetReached as error:
+        raise HTTPException(429, "AI budget reached") from error
     except AINotConfigured as error:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "ai_not_configured") from error
     except Exception as error:  # noqa: BLE001 - the card shows "Couldn't write that"
-        log.warning("compose draft failed: %s", error)
+        log.warning("compose draft failed: %s", type(error).__name__)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Couldn't write that") from error
 
     async def events() -> AsyncIterator[bytes]:
@@ -206,7 +209,7 @@ async def compose_draft(body: ComposeDraftIn, user: CurrentUser, session: DBSess
             async for piece in chunks:
                 yield _sse("delta", {"text": piece})
         except Exception as error:  # noqa: BLE001
-            log.warning("compose draft stream failed: %s", error)
+            log.warning("compose draft stream failed: %s", type(error).__name__)
             yield _sse("error", {"message": "Couldn't write that"})
             return
         yield _sse("done", {})

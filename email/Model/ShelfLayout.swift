@@ -6,7 +6,7 @@ import Foundation
 /// (the whole row). Settings → Widgets picks them; `WidgetShelf` draws them.
 enum ShelfWidget: String, CaseIterable, Codable, Identifiable {
     case needsYou, newSince, paperStack, tide, letter, clock, unread, billsDue, snoozed, quieted
-    case inboxMix, topSenders, recentFiles
+    case mailbox, inboxMix, topSenders, recentFiles
     /// In the gallery, dimmed, until AI sorting can fill them (M5).
     case upNext, waitingOn
 
@@ -16,6 +16,7 @@ enum ShelfWidget: String, CaseIterable, Codable, Identifiable {
 
     var title: String {
         switch self {
+        case .mailbox: "Mailbox"
         case .inboxMix: "Inbox mix"
         case .topSenders: "Top senders"
         case .recentFiles: "Recent files"
@@ -37,6 +38,7 @@ enum ShelfWidget: String, CaseIterable, Codable, Identifiable {
     /// One line under the gallery preview: what the widget tells you.
     var blurb: String {
         switch self {
+        case .mailbox: "Watch the mailbox fill as unread mail arrives."
         case .inboxMix: "Explore the last 30 days by category."
         case .topSenders: "Who filled your inbox over the last 30 days."
         case .recentFiles: "Find recent emails with attachments."
@@ -57,7 +59,7 @@ enum ShelfWidget: String, CaseIterable, Codable, Identifiable {
 
     var family: Family {
         switch self {
-        case .paperStack, .tide, .letter, .clock, .inboxMix: .signature
+        case .paperStack, .tide, .letter, .clock, .mailbox, .inboxMix: .signature
         default: .everyday
         }
     }
@@ -65,13 +67,13 @@ enum ShelfWidget: String, CaseIterable, Codable, Identifiable {
     var fitsSquare: Bool {
         switch self {
         case .recentFiles, .newSince, .paperStack, .unread, .billsDue, .letter, .clock, .snoozed, .quieted: true
-        case .inboxMix, .topSenders, .needsYou, .tide, .upNext, .waitingOn: false
+        case .mailbox, .inboxMix, .topSenders, .needsYou, .tide, .upNext, .waitingOn: false
         }
     }
 
     var fitsWide: Bool {
         switch self {
-        case .inboxMix, .topSenders, .needsYou, .tide, .unread, .letter, .upNext, .waitingOn: true
+        case .mailbox, .inboxMix, .topSenders, .needsYou, .tide, .unread, .letter, .upNext, .waitingOn: true
         case .recentFiles, .newSince, .paperStack, .billsDue, .clock, .snoozed, .quieted: false
         }
     }

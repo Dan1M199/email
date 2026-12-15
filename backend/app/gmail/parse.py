@@ -11,6 +11,8 @@ from email.message import Message as MIMEHeaders
 from email.utils import getaddresses, parseaddr
 from typing import Any
 
+from ..mail_auth import authentication
+
 # Inline images are folded into the HTML as data URIs, up to this much in total per message.
 INLINE_IMAGE_BUDGET = 6 * 1024 * 1024
 
@@ -110,6 +112,7 @@ def _unescape(snippet: str) -> str:
 class Body:
     html: str | None
     text: str | None
+    authentication: dict[str, str] | None = None
 
 
 def _charset(part: dict[str, Any]) -> str:
@@ -178,4 +181,5 @@ async def extract_body(
             budget -= len(data)
             uri = f"data:{part.get('mimeType')};base64,{base64.b64encode(data).decode()}"
             html = re.sub(rf"cid:{re.escape(cid)}", uri, html, flags=re.IGNORECASE)
-    return Body(html=html, text=text)
+    checks = authentication("gmail", ((h["name"], h["value"]) for h in (resource.get("payload", {}).get("headers") or [])))
+    return Body(html=html, text=text, authentication=checks)

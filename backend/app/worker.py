@@ -21,6 +21,7 @@ from collections.abc import Callable
 from sqlalchemy import select
 
 from . import crypto, providers
+from .ask.index import index_loop
 from .common import ReauthRequired
 from .config import Settings, get_settings
 from .db import sessionmaker
@@ -219,6 +220,7 @@ async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     settings = get_settings()
     tasks = [asyncio.create_task(snooze_loop(settings)), asyncio.create_task(watch_loop(settings))]
+    tasks.append(asyncio.create_task(index_loop(settings)))
     if settings.apns_key_file:
         from .push_worker import push_loop
         tasks.append(asyncio.create_task(push_loop(settings)))

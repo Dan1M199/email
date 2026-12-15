@@ -9,6 +9,7 @@ import SafariServices
 struct EmailDocument: Equatable {
     let html: String
     let baseURL: URL?
+    var authentication: [String: String]? = nil
 }
 
 enum EmailBodyLoader {
@@ -23,10 +24,10 @@ enum EmailBodyLoader {
             if let html = body.html, !html.isEmpty {
                 // No base URL: remote images load by absolute URL, and inline (cid:) images were folded in
                 // as data URIs on the server.
-                return EmailDocument(html: html, baseURL: nil)
+                return EmailDocument(html: html, baseURL: nil, authentication: body.authentication)
             }
             let text = (body.text ?? mail.snippet).replacingOccurrences(of: "\r\n", with: "\n")
-            return EmailDocument(html: PlainTextEmail.html(text), baseURL: nil)
+            return EmailDocument(html: PlainTextEmail.html(text), baseURL: nil, authentication: body.authentication)
         }
         try await Task.sleep(for: .milliseconds(250))
         if let file = mail.htmlFile {
@@ -115,6 +116,7 @@ struct EmailBodyView: View {
     let mail: Mail
     let width: CGFloat
     var onOpenLink: (URL) -> Void
+    var onScan: (String?) -> Void
 
     @Environment(MailStore.self) private var store
 
@@ -133,7 +135,19 @@ struct EmailBodyView: View {
                     onHeight: { height = $0 },
                     onRendered: { rendered = true },
                     onFailed: { failed = true },
-                    onOpenLink: onOpenLink
+                    onOpenLink: onOpenLink,
+                    scan: { json in
+                        let reason = await FraudCheck.scan(name: mail.fromName, address: mail.fromEmail,
+                                                           subject: mail.subject, json: json,
+                                                           authentication: document.authentication ?? [:])
+                        guard !Task.isCancelled else { return }
+                        onScan(reason)
+                        guard reason == nil, store.sync != nil else { return }
+                        let domains = await PhishingFeed.shared.domains()
+                        guard !Task.isCancelled, !domains.isEmpty else { return }
+                        let hit = await FraudCheck.reputation(address: mail.fromEmail, json: json, domains: domains)
+                        if !Task.isCancelled, let hit { onScan(hit) }
+                    }
                 )
                 .frame(width: width, height: height)
                 .opacity(rendered ? 1 : 0)
@@ -153,6 +167,7 @@ struct EmailBodyView: View {
             rendered = false
             height = 1
             do {
+                if store.sync != nil { Task { _ = await PhishingFeed.shared.domains() } }
                 document = try await EmailBodyLoader.load(mail, sync: store.sync)
             } catch is CancellationError {
                 return
@@ -216,6 +231,8 @@ struct EmailWebView: UIViewRepresentable {
     var onFailed: () -> Void
     var onOpenLink: (URL) -> Void
 
+    var scan: (String) async -> Void
+
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
     }
@@ -265,11 +282,15 @@ struct EmailWebView: UIViewRepresentable {
             }
         }
 
+        private var scanTask: Task<Void, Never>?
+
         func detach() {
+            scanTask?.cancel()
             sizeObservation = nil
         }
 
         func load(_ document: EmailDocument, in webView: WKWebView) {
+            scanTask?.cancel()
             loaded = document
             didFinish = false
             hasRendered = false
@@ -311,7 +332,31 @@ struct EmailWebView: UIViewRepresentable {
             didFinish = true
             webView.scrollView.pinchGestureRecognizer?.isEnabled = false
             fit(webView)
+            // Read resolved links in WebKit's isolated world. Page scripts remain disabled.
+            scanTask?.cancel()
+            let document = loaded
+            webView.evaluateJavaScript(Self.snapshot, in: nil, in: .defaultClient) { [weak self] result in
+                guard let self, loaded == document, let json = (try? result.get()) as? String else { return }
+                scanTask = Task { [scan = parent.scan] in await scan(json) }
+            }
         }
+
+        private static let snapshot = """
+        (() => {
+          const links = [];
+          for (const a of document.links) {
+            if (links.length >= 100) break;
+            if (!/^https?:$/i.test(a.protocol)) continue;
+            const label = a.innerText || a.querySelector('img')?.alt || a.title || '';
+            links.push({label: label.trim().slice(0, 512), href: a.href.slice(0, 4096)});
+          }
+          return JSON.stringify({
+            text: (document.body?.innerText || '').slice(0, 32000),
+            passwordField: !!document.querySelector('input[type=password i]'),
+            links
+          });
+        })()
+        """
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
             parent.onFailed()

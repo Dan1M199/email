@@ -166,6 +166,7 @@ class FolderPageOut(BaseModel):
 class BodyOut(BaseModel):
     html: str | None
     text: str | None
+    authentication: dict[str, str] | None = None
 
 
 class ActionIn(BaseModel):

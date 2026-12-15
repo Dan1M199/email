@@ -25,11 +25,13 @@ struct MessageView: View {
     @State private var safariURL: IdentifiedURL?
     @State private var viewport: CGSize = .zero
     @State private var detailsHeight: CGFloat?
+    @State private var warning: (id: String, reason: String)?
+    @State private var warningHeight: CGFloat = 0
     private var screenWidth: CGFloat { viewport.width }
 
     private var availableDetailsHeight: CGFloat {
         let chrome = DS.Message.pillTop + DS.Message.pillHeight + DS.Message.chromeGap + DS.Message.barHeight
-        let remaining = max(0, viewport.height - chrome)
+        let remaining = max(0, viewport.height - chrome - (warning?.id == currentID ? warningHeight : 0))
         return remaining - min(DS.Message.bodyPreview, remaining / 2)
     }
     /// Tracks the two drags without invalidating the entire view on each frame.
@@ -79,6 +81,14 @@ struct MessageView: View {
                     .layoutPriority(1)
                     .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             }
+            if let warning, warning.id == mail.id {
+                FraudWarning(reason: warning.reason)
+                    .padding(.horizontal, DS.Message.chromeSide)
+                    .padding(.top, isReading ? DS.Message.pillTop : 0)
+                    .padding(.bottom, DS.Message.chromeGap)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { warningHeight = $0 }
+                    .layoutPriority(1)
+            }
             paper(mail)
         }
         .overlay(alignment: .bottom) {
@@ -94,6 +104,11 @@ struct MessageView: View {
             if presentation == .standard { leave() } else { setReading(false) }
         }
         .animation(DS.Motion.resolve(DS.Motion.quick, reduceMotion: reduceMotion), value: currentID)
+        .onChange(of: mail.id, initial: true) { _, id in
+            let preview = FraudCheck.Content(text: mail.snippet, links: [], passwordField: false)
+            warning = FraudCheck.reason(name: mail.fromName, address: mail.fromEmail,
+                                        subject: mail.subject, content: preview).map { (id, $0) }
+        }
         .onAppear { store.setUnread(mail.id, false) }
         .onChange(of: currentID) { _, id in
             presentation = .standard
@@ -116,7 +131,11 @@ struct MessageView: View {
             mail: mail, store: store, width: screenWidth, reading: isReading,
             inset: !isReading && !keepFullWidth && !reduceMotion,
             metrics: scroll, enter: { setReading(true) }, reveal: { setReading(false) },
-            leave: leave, open: { safariURL = IdentifiedURL(url: $0) }
+            leave: leave, open: { safariURL = IdentifiedURL(url: $0) },
+            onScan: { reason in
+                guard currentID == mail.id else { return }
+                warning = reason.map { (mail.id, $0) }
+            }
         )
         .id(mail.id)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -448,6 +467,7 @@ private struct ReaderScroll: UIViewControllerRepresentable {
     let reveal: () -> Void
     let leave: () -> Void
     let open: (URL) -> Void
+    let onScan: (String?) -> Void
 
     func makeUIViewController(context: Context) -> Controller {
         Controller(self)
@@ -522,7 +542,7 @@ private struct ReaderScroll: UIViewControllerRepresentable {
             let inset = reader.inset
             let shape = RoundedRectangle(cornerRadius: inset ? DS.Message.emailRadius : 0, style: .continuous)
             page.rootView = AnyView(
-                EmailBodyView(mail: reader.mail, width: width, onOpenLink: reader.open)
+                EmailBodyView(mail: reader.mail, width: width, onOpenLink: reader.open, onScan: reader.onScan)
                     .environment(reader.store)
                     .clipShape(shape)
                     .overlay { shape.strokeBorder(DS.Color.line.opacity(inset ? 1 : 0), lineWidth: DS.Border.hairline) }

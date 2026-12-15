@@ -21,6 +21,7 @@ from sqlalchemy import (
     inspect,
     select,
 )
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship
 
 # Every message change takes the next number, so the app can ask for "everything after N" (/v1/sync).
@@ -136,6 +137,7 @@ class Message(Base):
     list_unsubscribe_post: Mapped[str | None] = mapped_column(Text)
 
     # Encrypted (crypto.encrypt); fetched on first open.
+    authentication: Mapped[dict[str, str] | None] = mapped_column(JSON)
     body_html: Mapped[bytes | None] = mapped_column(LargeBinary)
     body_text: Mapped[bytes | None] = mapped_column(LargeBinary)
     body_fetched_at: Mapped[datetime | None]
@@ -209,3 +211,22 @@ class PushDelivery(Base):
     # No FK: retain identifiers long enough to retract alerts after a provider disconnect.
     message_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     removed: Mapped[bool] = mapped_column(default=False)
+
+
+class AskChunk(Base):
+    """Searchable term fingerprints only. The body stays in the encrypted message cache."""
+    __tablename__ = "ask_chunks"
+    message_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"), primary_key=True)
+    ordinal: Mapped[int] = mapped_column(primary_key=True)
+    terms: Mapped[list[int]] = mapped_column(ARRAY(BigInteger))
+    __table_args__ = (Index("ix_ask_terms", "terms", postgresql_using="gin"),)
+
+
+class AIUsage(Base):
+    __tablename__ = "ai_usage"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+    feature: Mapped[str] = mapped_column(String(32))
+    model: Mapped[str] = mapped_column(String(128))
+    input_tokens: Mapped[int]
+    output_tokens: Mapped[int]

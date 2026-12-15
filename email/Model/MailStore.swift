@@ -305,6 +305,15 @@ final class MailStore {
         }
     }
 
+    var scopedUnread: Int {
+        if filter.accounts.isEmpty { return unreadCount(for: mailbox.scope) }
+        return mails.count { $0.isUnread && $0.snoozedUntil == nil && filter.accounts.contains($0.accountID) }
+    }
+
+    func showUnreadInbox() {
+        filter = FilterState(show: [.unread], accounts: filter.accounts)
+    }
+
     var needsYouMails: [Mail] {
         accountScopedMails.filter { $0.needsAction != .none }
     }
@@ -435,7 +444,7 @@ final class MailStore {
         }
     }
 
-    // MARK: - Ask (mock agent: library answers, keyword search, or not-found)
+    // MARK: - Ask (preview library and offline search)
 
     func ask(_ question: String) {
         askTurns.append(AskTurn(question: question, response: respond(to: question)))
@@ -465,18 +474,19 @@ final class MailStore {
             return .answer(exact)
         }
 
-        let terms = Self.words(in: normalized)
+        var terms = Self.words(in: normalized)
+        if terms.isEmpty, sync != nil { terms = [normalized] }
         let firstWord = normalized.split(separator: " ").first.map(String.init) ?? ""
         let isQuestion = normalized.hasSuffix("?") || Self.questionWords.contains(firstWord)
         // Build the searchable string once per message, independent of query length.
-        let candidates = inboxMails
+        let candidates = inboxMails.filter { filter.matches($0, scope: .all) }
         let scored = candidates.compactMap { mail -> (String, Int)? in
             let text = mail.searchText
             let score = terms.count { text.contains($0) }
             return score > 0 ? (mail.id, score) : nil
         }
 
-        if isQuestion {
+        if isQuestion && sync == nil {
             // Rephrased library questions still answer, but only with real overlap. No source, no answer.
             let best = askLibrary
                 .map { qa in (qa, Set(Self.words(in: qa.question)).intersection(terms).count) }

@@ -325,6 +325,7 @@ final class SyncEngine {
         let body = try await task.value
         let id = mailID
         if let row = try? context.fetch(FetchDescriptor<CachedMessage>(predicate: #Predicate { $0.id == id })).first {
+            row.bodyAuthentication = body.authentication.flatMap { try? JSONEncoder().encode($0) }
             row.bodyFetched = true
             row.bodyHTML = body.html
             row.bodyText = body.text
@@ -343,7 +344,8 @@ final class SyncEngine {
         let id = mailID
         guard let row = try? context.fetch(FetchDescriptor<CachedMessage>(predicate: #Predicate { $0.id == id })).first,
               row.bodyFetched else { return nil }
-        return BodyDTO(html: row.bodyHTML, text: row.bodyText)
+        let checks = row.bodyAuthentication.flatMap { try? JSONDecoder().decode([String: String].self, from: $0) }
+        return BodyDTO(authentication: checks, html: row.bodyHTML, text: row.bodyText)
     }
 
     /// Prefetch before the tap (C11): rows ask as they come into view and again on touch-down, so the

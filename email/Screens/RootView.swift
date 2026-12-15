@@ -4,6 +4,7 @@ import SwiftUI
 
 /// App shell: one NavigationStack for all tabs, the floating BottomBar, sheets and toasts.
 struct RootView: View {
+    @Binding private var widgetDestination: WidgetDestination?
     @State private var store: MailStore
     @State private var router = Router()
     @State private var toasts = UndoCenter()
@@ -17,7 +18,8 @@ struct RootView: View {
     @State private var keyboardVisible = false
 
     /// The live app passes the store `SyncEngine` keeps current; previews use preview data.
-    init(store: MailStore = MailStore()) {
+    init(store: MailStore = MailStore(), widgetDestination: Binding<WidgetDestination?> = .constant(nil)) {
+        _widgetDestination = widgetDestination
         _store = State(initialValue: store)
     }
 
@@ -36,6 +38,24 @@ struct RootView: View {
                     destination(for: route)
                         .modifier(PushedChrome(route: route))
                 }
+        }
+        .onChange(of: widgetDestination, initial: true) { _, requested in
+            guard let requested else { return }
+            widgetDestination = nil
+            router.path.removeAll()
+            router.endSelection()
+            router.showFilter = false
+            router.showSwitcher = false
+            router.barMinimized = false
+            switch requested {
+            case .ask:
+                router.openAsk(focus: true)
+            case .unread:
+                router.tab = .inbox
+                store.selectAccount(.all)
+                store.showUnreadInbox()
+                router.scrollToTopRequest += 1
+            }
         }
         .foregroundStyle(DS.Color.ink)
         .overlay(alignment: .bottom) {

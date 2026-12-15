@@ -254,3 +254,24 @@ async def test_revoked_grant_marks_the_account(signed_in, monkeypatch):
     await connect(signed_in)
     payload = await changes(signed_in)
     assert payload["accounts"][0]["status"] == "ok" and len(payload["messages"]) == 3
+
+
+async def test_receiving_results_cached_without_raw_headers(signed_in, monkeypatch):
+    await connect(signed_in)
+    row = by_subject(await changes(signed_in))["Pipeline review moved"]
+    original = FakeGmailClient.get_full
+
+    async def with_trace(self, message_id):
+        data = await original(self, message_id)
+        data["payload"]["headers"][:0] = [
+            {"name": "Received", "value": "by 2002:abcd::1 with SMTP; today"},
+            {"name": "Received", "value": "from sender.test by mx.google.com with ESMTP; today"},
+            {"name": "Authentication-Results", "value": "mx.google.com; spf=fail; dkim=none; dmarc=fail"},
+        ]
+        return data
+
+    for reader in (with_trace, original):
+        monkeypatch.setattr(FakeGmailClient, "get_full", reader)
+        response = await signed_in.get(f"/v1/messages/{row['id']}/body")
+        assert response.json()["authentication"] == {"spf": "fail", "dkim": "none", "dmarc": "fail"}
+        assert "mx.google.com" not in response.text

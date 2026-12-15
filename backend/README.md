@@ -215,3 +215,55 @@ address with the password in `FakeImapServer.PASSWORD`. `POST /dev/fake/{gmail|o
 The mailboxes live in the API process (the worker skips fake providers), so run the API alone and use
 pull to refresh. Set `PUBLIC_BASE_URL=http://localhost:8000` while testing in the simulator, or the
 fake sign-in sheets open your tunnel host instead.
+
+### Ask your inbox
+
+Run `.venv/bin/alembic upgrade head` after updating the checkout, then restart the API and worker as described above.
+`POST /v1/ask` uses the app bearer token and returns server-sent events. Send `question`, optional `previous`,
+`tz` (IANA), account UUIDs in `accounts`, optional ISO timestamps `after` and `before` (exclusive end),
+and the app's `show` and `categories` filters. The app renders progress from `plan` and `sources` and
+only displays an answer after the `final` event. An `error` event falls back to downloaded mail.
+
+- Search covers the signed-in user's synced, unsnoozed Inbox. PostgreSQL ranks subjects, senders and
+  snippets. The worker indexes overlapping passages of cached bodies in batches using keyed term hashes.
+  Original bodies remain encrypted. Searches can miss body-only details until the body downloads and is indexed.
+- Keyword searches bypass Claude. For questions the server reads up to eight candidates in parallel batches,
+  using at most two passages per email. If ranking is ambiguous or returns nothing, the fast model can select
+  sources or suggest a second query. Haiku handles routine answers. Sonnet handles comparisons, summaries and timelines.
+  Source IDs, quotations and exact values are checked before display. These checks do not prove every inference.
+- For spending questions the server reads up to 20 candidates, checks labeled receipt and refund amounts,
+  deduplicates recognized order IDs, and sums with decimal arithmetic per currency. Dates use the email's
+  receipt time. These are inbox subtotals, not an account ledger.
+- Set `ANTHROPIC_API_KEY` only in the backend environment and `AI_CLIENT=anthropic` for generative answers.
+  Ask requires explicit opt-in (`cloud_ai: true`) before selected excerpts and questions go to Anthropic.
+  The app asks on first use and the choice can be changed in Settings → AI sorting → Claude for Ask.
+  Background notification classification is disabled by default (`AI_PUSH_ENABLED=false`).
+  The shared UTC calendar-month guard (`AI_MONTHLY_CENTS=500`) covers Ask, Compose and push classification.
+  It reserves costs before each call and reconciles reported token usage against standard prices in
+  `app/ai_budget.py`. Check prices when changing models. This local guard excludes taxes and other clients. Disable with `ASK_AI_ENABLED=false`.
+  Without AI, search, labeled totals, explicit deadlines and simple sender quotations still work.
+  `ASK_MONTHLY_TOKENS` defaults to 1,000,000 input plus output tokens (UTC month). Usage rows store model,
+  feature, time and tokens only. Failed calls can retain their conservative reservation.
+- The vector index, semantic embeddings, general extracted facts and response cache described in
+  `Ask-Your-Inbox-Design.md` are not enabled. Test with `.venv/bin/python -m pytest tests/test_ask.py`
+  against a dedicated disposable test database. Tests reset its schema and stub model calls.
+
+## Message fraud checks
+
+Migration `d13e716fc8ba` stores only SPF, DKIM and DMARC result strings with newly fetched bodies.
+The optional `authentication` field in the body response comes from the receiving provider's
+Authentication-Results trace. No new mailbox scope is needed. The parser uses trace position and
+receiver names as heuristics under [RFC 8601](https://www.rfc-editor.org/rfc/rfc8601.html).
+These are reported results, not independent signature checks. Missing, unrecognized and previously
+cached headers remain unknown. Never use a pass to bypass other checks or authorize actions.
+
+The iOS reader checks exact sender and link hosts locally against the
+[PhishDestroy DNS-active dataset](https://phishdestroy.io/dataset) (CC0). First use downloads
+the public JSON from GitHub. GitHub sees a normal download request, with no mailbox identifiers,
+email content or searched domains. The device refreshes after 24 hours on use, retries failures
+after one hour and stops using data older than seven days. Local message checks continue offline.
+The scan examines up to 32,000 text characters and 100 web links, including up to three explicit
+redirect destinations per link. It does not visit linked sites or inspect attachments.
+
+Run `Tests/Fraud/check.sh` from the repository root. Optionally pass a downloaded active_domains.json
+path to validate the feed. Backend coverage lives in tests/test_mail_auth.py and tests/test_flow.py.

@@ -475,8 +475,10 @@ async def message_body(session: AsyncSession, message: Message, account: Account
     """The body as sent, downloaded on first open and kept encrypted. The headers that come with it
     fill in what the list sync leaves out (List-Unsubscribe, References)."""
     if message.body_fetched_at is not None:
-        return Body(html=crypto.decrypt(message.body_html), text=crypto.decrypt(message.body_text))
+        return Body(html=crypto.decrypt(message.body_html), text=crypto.decrypt(message.body_text),
+                    authentication=message.authentication)
     body, headers = await open_mailbox(account, settings).body(message.provider_id)
+    message.authentication = body.authentication
     message.body_html = crypto.encrypt(body.html)
     message.body_text = crypto.encrypt(body.text)
     message.body_fetched_at = datetime.now(timezone.utc)

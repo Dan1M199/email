@@ -106,7 +106,7 @@ async def _message(session: DBSession, user: CurrentUser, message_id: uuid.UUID)
     return row[0], row[1]
 
 
-@router.get("/messages/{message_id}/body", response_model=BodyOut)
+@router.get("/messages/{message_id}/body", response_model=BodyOut, response_model_exclude_unset=True)
 async def body(message_id: uuid.UUID, user: CurrentUser, session: DBSession, settings: AppSettings) -> BodyOut:
     message, account = await _message(session, user, message_id)
     try:
@@ -116,7 +116,10 @@ async def body(message_id: uuid.UUID, user: CurrentUser, session: DBSession, set
     except (ProviderError, httpx.HTTPError) as error:
         log.warning("body download failed: %s", error)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "The email didn't download") from error
-    return BodyOut(html=result.html, text=result.text)
+    output = BodyOut(html=result.html, text=result.text)
+    if result.authentication:
+        output.authentication = result.authentication
+    return output
 
 
 @router.post("/messages/actions", response_model=ActionOut)

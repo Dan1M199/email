@@ -10,6 +10,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Literal
 
+from .ai_budget import reserve, settle
 from .config import Settings
 
 log = logging.getLogger(__name__)
@@ -98,24 +99,20 @@ async def stream_draft(request: DraftRequest, settings: Settings) -> AsyncIterat
         raise AINotConfigured
     import anthropic
 
-    client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key)
-    # A3: compose assist runs on the smart model. Short emails: low effort keeps the first words quick.
-    # Server-side fallback keeps a classifier false positive from failing the draft.
-    async with client.beta.messages.stream(
-        model=settings.ai_model_smart,
-        max_tokens=MAX_TOKENS,
-        system=SYSTEM,
-        messages=[{"role": "user", "content": user_message(request)}],
-        output_config={"effort": "low"},
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",
-    ) as stream:
-        async for text in stream.text_stream:
-            yield text
-        final = await stream.get_final_message()
+    prompt = user_message(request)
+    usage = await reserve(settings, "compose", settings.ai_model_smart, SYSTEM + prompt, MAX_TOKENS)
+    async with anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key, max_retries=0) as client:
+        async with client.messages.stream(
+            model=settings.ai_model_smart, max_tokens=MAX_TOKENS, system=SYSTEM,
+            messages=[{"role": "user", "content": prompt}],
+            output_config={"effort": "low"},
+        ) as stream:
+            async for text in stream.text_stream:
+                yield text
+            final = await stream.get_final_message()
+            await settle(usage, final.usage)
     if final.stop_reason == "refusal":
         raise RuntimeError("the model declined to write this draft")
-    # TODO(spec): log tokens per feature to `ai_usage` (A3 guardrails) once that table exists (M5).
 
 
 async def _fake(request: DraftRequest) -> AsyncIterator[str]:

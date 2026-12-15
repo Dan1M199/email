@@ -7,7 +7,18 @@ struct AskView: View {
     @Environment(UndoCenter.self) private var toasts
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(AppSession.self) private var session: AppSession?
+    @AppStorage(Prefs.cloudAsk) private var cloudAsk: Bool?
+    @State private var consentQuestion: String?
+    @State private var showConsent = false
     @State private var input = ""
+    @State private var completions: [AskCompletion] = []
+    @State private var sample: (filter: FilterState, count: Int, offsets: [Int])?
+    private var query: String { input.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var previous: String? { store.askTurns.last { $0.question != "Show all matching emails" }?.question }
+    private var isQuestion: Bool { AskCompletion.isQuestion(query, hasPrevious: previous != nil) }
+    @State private var request: Task<Void, Never>?
+    @State private var candidateIDs: [String] = []
     @State private var pendingQuestion: String?
     @FocusState private var inputFocused: Bool
 
@@ -18,9 +29,9 @@ struct AskView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.Space.stack) {
                     TabTitle(title: "Ask", subline: "your inbox anything, or just search") {
-                        if !store.askTurns.isEmpty {
+                        if !store.askTurns.isEmpty || pendingQuestion != nil {
                             Button {
-                                withAnimation(DS.Motion.quick) { store.askTurns.removeAll() }
+                                withAnimation(DS.Motion.quick) { clear() }
                             } label: {
                                 Text("Clear")
                                     .textStyle(DS.TextStyle.label.weight(.extraBold))
@@ -34,19 +45,28 @@ struct AskView: View {
 
                     ForEach(store.askTurns) { turn in
                         QuestionBubble(text: turn.question)
-                        AskResponseView(turn: turn, onAsk: submit)
-                            .id(turn.id)
+                        VStack(alignment: .leading, spacing: DS.Space.rowGap) {
+                            if let notice = turn.notice {
+                                Text(notice).textStyle(.caption).foregroundStyle(DS.Color.muted)
+                            }
+                            AskResponseView(turn: turn, onAsk: submit)
+                        }
+                        .id(turn.id)
                     }
 
                     if let pendingQuestion {
                         QuestionBubble(text: pendingQuestion)
                         AnswerSkeleton()
+                        if let id = candidateIDs.first, let source = store.mail(id: id) {
+                            Text("Checking “\(source.subject)”")
+                                .textStyle(.caption).foregroundStyle(DS.Color.muted).lineLimit(1)
+                        }
                     }
 
                     if showsExamples {
                         AskExamplesCard(onPick: pick)
                             .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: DS.Space.s8)))
-                    } else {
+                    } else if query.isEmpty {
                         tryAsking
                     }
                     Color.clear.frame(height: 1).id(bottomAnchor)
@@ -80,25 +100,61 @@ struct AskView: View {
                 // With the keyboard up there's no bar to clear, so the fade only covers the input's
                 // own band; the full height would wash out the content just above it.
                 BottomFade(height: inputFocused ? DS.Size.fieldAsk + DS.Space.s32 : DS.Fade.ask)
-                HStack(spacing: DS.Space.s8) {
-                    if inputFocused {
-                        collapseButton
-                            .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+                VStack(spacing: DS.Space.rowGap) {
+                    if inputFocused && !completions.isEmpty && pendingQuestion == nil {
+                        AskCompletionMenu(options: completions, choose: choose)
                     }
-                    askInput
+                    HStack(spacing: DS.Space.rowGap) {
+                        if inputFocused {
+                            collapseButton
+                                .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+                        }
+                        AskField(input: $input, focus: $inputFocused, question: isQuestion,
+                                 busy: pendingQuestion != nil, mic: {
+                            toasts.show("Voice input arrives in a later build. Try the keyboard mic.")
+                        }, send: { submit(input) })
+                    }
                 }
-                    .padding(.horizontal, DS.Space.rowPadH)
-                    .padding(.bottom, inputFocused ? DS.Space.rowGap : DS.Size.barItem + DS.Space.inner)
+                .padding(.horizontal, DS.Space.rowPadH)
+                .padding(.bottom, inputFocused ? DS.Space.rowGap : DS.Size.barItem + DS.Space.inner)
             }
             .animation(DS.Motion.resolve(DS.Motion.standard, reduceMotion: reduceMotion), value: inputFocused)
         }
+        .task(id: CompletionKey(text: inputFocused && pendingQuestion == nil ? query : "",
+                                filter: store.filter, count: store.mails.count)) {
+            completions = []
+            guard inputFocused, pendingQuestion == nil, !query.isEmpty else {
+                sample = nil
+                return
+            }
+            guard (2...100).contains(query.count) else { return }
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            guard !Task.isCancelled else { return }
+            let inbox = store.mails
+            if sample?.count != inbox.count || sample?.filter != store.filter {
+                sample = (store.filter, inbox.count, AskCompletion.recent(in: inbox, include: eligible))
+            }
+            guard let sample else { return }
+            completions = AskCompletion.options(for: query, question: isQuestion,
+                                                mails: sample.offsets.lazy.map { inbox[$0] }, include: eligible)
+        }
+        .alert("Use Claude for Ask?", isPresented: $showConsent, presenting: consentQuestion) { question in
+            Button("Allow Claude") { resolveConsent(true, question) }
+            Button("Search without Claude", role: .cancel) { resolveConsent(false, question) }
+        } message: { _ in
+            Text("Paper Mail may send your questions, follow-up context and relevant email excerpts to Anthropic. You can change this in Settings → AI sorting.")
+        }
         .onChange(of: inputFocused) { router.askInputFocused = inputFocused }
-        .onChange(of: router.askFocusRequest) {
-            guard router.tab == .ask else { return }
+        .onChange(of: router.askFocusRequest, initial: true) { _, request in
+            guard router.tab == .ask, request > 0 else { return }
             inputFocused = true
+        }
+        .onChange(of: store.filter) {
+            if router.tab == .ask, pendingQuestion != nil { clear() }
         }
         .onChange(of: router.tab) { _, tab in
             guard tab != .ask else { return }
+            clear()
             inputFocused = false
             // A focus set and cleared before the keyboard finishes rising can leave it up over the
             // Inbox; resigning outright guarantees it never outlives the tab.
@@ -125,8 +181,8 @@ struct AskView: View {
     @ViewBuilder
     private var tryAsking: some View {
         let asked = Set(store.askTurns.map { $0.question.lowercased() })
-        let prompts = store.askLibrary.map(\.question).filter { !asked.contains($0.lowercased()) }
-        if !prompts.isEmpty {
+        let prompts = suggestions.filter { !asked.contains($0.lowercased()) }.prefix(3)
+        if !prompts.isEmpty && pendingQuestion == nil {
             VStack(alignment: .leading, spacing: DS.Space.rowGap) {
                 GroupLabel(title: "Try asking")
                 ForEach(prompts, id: \.self) { prompt in
@@ -167,45 +223,117 @@ struct AskView: View {
         .accessibilityLabel("Hide keyboard")
     }
 
-    private var askInput: some View {
-        HStack(spacing: DS.Space.rowGap) {
-            TextField(text: $input) {
-                Text("Ask or search…").foregroundStyle(DS.Color.muted)
-            }
-                .font(DS.TextStyle.bodyL.font)
-                .foregroundStyle(DS.Color.ink)
-                .focused($inputFocused)
-                .submitLabel(.search)
-                .onSubmit { submit(input) }
-            Button {
-                toasts.show("Voice input arrives in a later build. Try the keyboard mic.")
-            } label: {
-                Image(systemName: "mic")
-                    .font(.system(size: DS.Icon.small, weight: .semibold))
-                    .foregroundStyle(DS.Color.softInk)
-                    .frame(width: DS.Size.buttonXS, height: DS.Size.buttonXS)
-                    .background(DS.Color.soft, in: Circle())
-                    .frame(width: DS.Size.minHit, height: DS.Size.minHit)
-            }
-            .buttonStyle(PressableStyle())
-            .accessibilityLabel("Voice input")
-        }
-        .padding(.leading, DS.Space.s16)
-        .padding(.trailing, DS.Space.s4)
-        .frame(height: DS.Size.fieldAsk)
-        .background(DS.Color.card, in: Capsule())
-        .overlay { Capsule().strokeBorder(DS.Color.primary, lineWidth: DS.Border.emphasis) }
+    private struct CompletionKey: Equatable {
+        let text: String
+        let filter: FilterState
+        let count: Int
     }
 
-    /// Shows the thinking skeleton immediately, then the answer (C9: skeleton within 100 ms).
+    private func eligible(_ mail: Mail) -> Bool {
+        mail.isInInbox && mail.snoozedUntil == nil && store.filter.matches(mail, scope: .all)
+    }
+
+    private func choose(_ option: AskCompletion) {
+        guard pendingQuestion == nil else { return }
+        switch option {
+        case .fill(let prompt): pick(prompt)
+        case .search(let text): submit(text)
+        case .sender, .subject:
+            let hits = store.mails.filter { $0.isInInbox && $0.snoozedUntil == nil && option.matches($0) }
+            let title: String
+            if case .sender(let name, _) = option {
+                title = "From " + name
+            } else {
+                title = "Subject contains “" + query + "”"
+            }
+            let matches = store.filter.apply(to: hits, scope: .all).map(\.id)
+            input = ""
+            inputFocused = false
+            if matches.isEmpty {
+                store.askTurns.append(AskTurn(question: title, response: .notFound(closestIDs: [])))
+            } else {
+                store.showResults(title: matches.count == 1 ? "1 email" : "\(matches.count) emails",
+                                  ids: matches, question: title)
+            }
+        }
+    }
+
+    private var suggestions: [String] {
+        guard store.sync != nil else { return store.askLibrary.map(\.question) }
+        let recent = store.mails.lazy.filter { $0.snoozedUntil == nil && store.filter.matches($0, scope: .all) }.prefix(60)
+        var prompts: [String] = []
+        for mail in recent {
+            if mail.category == .bills || mail.subject.localizedCaseInsensitiveContains("due") {
+                prompts.append("When is my bill from \(mail.fromName) due?")
+            } else if mail.category == .people || mail.category == .needsReply {
+                prompts.append("What did \(mail.fromName) say most recently?")
+            } else if mail.subject.localizedCaseInsensitiveContains("shipped") {
+                prompts.append("When will my package from \(mail.fromName) arrive?")
+            }
+            if prompts.count >= 3 { break }
+        }
+        return prompts.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    }
+
+    private func clear() {
+        request?.cancel()
+        request = nil
+        pendingQuestion = nil
+        candidateIDs = []
+        store.askTurns.removeAll()
+    }
+
+    private func resolveConsent(_ allowed: Bool, _ question: String) {
+        cloudAsk = allowed
+        consentQuestion = nil
+        submit(question)
+    }
+
     private func submit(_ text: String) {
         let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty, pendingQuestion == nil else { return }
+        guard question.count <= 1000 else {
+            toasts.show("Keep your question under 1,000 characters.")
+            return
+        }
         input = ""
         inputFocused = false
-        // Answers come from mail already on the phone, so they show at once (C11: no artificial wait).
-        // TODO(spec): the AI path (M6) sets `pendingQuestion` to show the skeleton while it streams.
-        withAnimation(DS.Motion.standard) { store.ask(question) }
+        guard let session, let sync = store.sync else {
+            withAnimation(DS.Motion.standard) { store.ask(question) }
+            return
+        }
+        let asking = AskCompletion.isQuestion(question, hasPrevious: previous != nil)
+        if cloudAsk == nil && asking {
+            consentQuestion = question
+            showConsent = true
+            return
+        }
+        let query = AskRequest(question: question, previous: previous, filter: store.filter,
+                               cloudAI: asking && cloudAsk == true)
+        pendingQuestion = question
+        request = Task { @MainActor in
+            let turn: AskTurn
+            do {
+                let result = try await session.api.ask(query) { ids in
+                    if !Task.isCancelled { candidateIDs = ids }
+                }
+                if result.matches.contains(where: { store.mail(id: $0) == nil }) {
+                    await sync.sync()
+                }
+                turn = result.turn(for: question, store: store)
+            } catch {
+                guard !Task.isCancelled else { return }
+                turn = AskTurn(question: question, response: store.respond(to: question),
+                               notice: "Ask couldn’t connect. Showing matches from downloaded mail.")
+            }
+            guard !Task.isCancelled else { return }
+            withAnimation(DS.Motion.resolve(DS.Motion.standard, reduceMotion: reduceMotion)) {
+                pendingQuestion = nil
+                candidateIDs = []
+                store.askTurns.append(turn)
+            }
+            request = nil
+        }
     }
 }
 
@@ -216,7 +344,6 @@ struct AskView: View {
 private struct AskExamplesCard: View {
     let onPick: (String) -> Void
 
-    // TODO(spec): C9 "Try asking" — build these from recent mail once Ask is on the AI path (M7).
     private static let examples: [(icon: PMIcon, question: String, hint: String)] = [
         (.today, "When does my car registration expire?", "Finds the date inside a notice"),
         (.bills, "How much did I spend on Amazon in November?", "Adds up receipts, after refunds"),
@@ -303,6 +430,7 @@ private struct QuestionBubble: View {
 private struct AskResponseView: View {
     let turn: AskTurn
     let onAsk: (String) -> Void
+    @State private var showSources = false
 
     @Environment(MailStore.self) private var store
     @Environment(Router.self) private var router
@@ -336,12 +464,23 @@ private struct AskResponseView: View {
             if let source = sources.first {
                 sourceChip(source, meta: qa.sourceMeta)
             }
+            if sources.count > 1 {
+                DisclosureGroup("Review all sources", isExpanded: $showSources) {
+                    ForEach(sources) { mail in
+                        sourceChip(mail, meta: qa.evidence?[mail.id] ?? mail.timeLabel)
+                    }
+                }
+                .textStyle(.label)
+                .tint(DS.Color.link)
+            }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: DS.Space.rowGap) { actions(qa, source: sources.first) }
                 VStack(alignment: .leading, spacing: DS.Space.rowGap) { actions(qa, source: sources.first) }
             }
             Button {
-                store.showResults(title: sources.count == 1 ? "1 email" : "\(sources.count) emails", ids: sources.map(\.id), question: "Show all matching emails")
+                let ids = qa.matchingIDs ?? sources.map(\.id)
+                store.showResults(title: ids.count == 1 ? "1 email" : "\(ids.count) emails",
+                                  ids: ids, question: "Show all matching emails")
             } label: {
                 Text("Show all matching emails")
                     .textStyle(DS.TextStyle.label.weight(.bold))
@@ -391,7 +530,7 @@ private struct AskResponseView: View {
             perform(qa.action, source: source)
         }
         .fixedSize()
-        if let source {
+        if let source, qa.action.type != .open {
             OutlineButton(title: "Open email") {
                 router.openMessage(source.id, in: [source.id])
             }

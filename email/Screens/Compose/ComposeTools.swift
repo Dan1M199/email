@@ -837,24 +837,52 @@ private struct DocumentScanner: UIViewControllerRepresentable {
         let parent: DocumentScanner
         init(parent: DocumentScanner) { self.parent = parent }
 
-        /// All pages become one PDF named "Scan <date>.pdf".
+        /// All pages become one PDF named "Scan <date>.pdf". The sheet closes at once; the PDF is built
+        /// off the main thread and attached when it's ready.
         func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFinishWith scan: VNDocumentCameraScan) {
-            let first = scan.imageOfPage(at: 0)
-            let renderer = UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: first.size))
-            let data = renderer.pdfData { context in
-                for index in 0..<scan.pageCount {
-                    let page = scan.imageOfPage(at: index)
-                    context.beginPage(withBounds: CGRect(origin: .zero, size: page.size), pageInfo: [:])
-                    page.draw(in: CGRect(origin: .zero, size: page.size))
-                }
-            }
+            let pages = (0..<scan.pageCount).map { scan.imageOfPage(at: $0) }
             let name = "Scan \(Date.now.formatted(date: .abbreviated, time: .omitted)).pdf"
-            parent.model.attach(data, filename: name, contentType: "application/pdf")
+            let model = parent.model
             parent.dismiss()
+            Task {
+                let data = await ScanPDF.make(pages)
+                model.attach(data, filename: name, contentType: "application/pdf")
+            }
         }
 
         func documentCameraViewControllerDidCancel(_ controller: VNDocumentCameraViewController) { parent.dismiss() }
         func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFailWithError error: Error) { parent.dismiss() }
+    }
+}
+
+/// Scanned pages as a mail-sized PDF. Camera pages are ~12 MP raw bitmaps; drawn as they are, a
+/// three-page scan is tens of MB. Each page is scaled to about 200 dpi on US Letter and stored as JPEG,
+/// which keeps text crisp at a fraction of the size.
+nonisolated enum ScanPDF {
+    /// The long edge of a page in pixels (11 in × 200 dpi).
+    static let maxEdge: CGFloat = 2_200
+    static let jpegQuality: CGFloat = 0.75
+
+    @concurrent static func make(_ pages: [UIImage]) async -> Data {
+        let data = NSMutableData()
+        UIGraphicsBeginPDFContextToData(data, .zero, nil)
+        for page in pages {
+            let scale = min(1, maxEdge / max(page.size.width, page.size.height))
+            let size = CGSize(width: (page.size.width * scale).rounded(), height: (page.size.height * scale).rounded())
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            format.opaque = true
+            let scaled = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+                page.draw(in: CGRect(origin: .zero, size: size))
+            }
+            // The page keeps its point size; only the pixels inside it shrink.
+            let bounds = CGRect(origin: .zero, size: page.size)
+            UIGraphicsBeginPDFPageWithInfo(bounds, nil)
+            let image = scaled.jpegData(compressionQuality: jpegQuality).flatMap(UIImage.init(data:)) ?? scaled
+            image.draw(in: bounds)
+        }
+        UIGraphicsEndPDFContext()
+        return data as Data
     }
 }
 

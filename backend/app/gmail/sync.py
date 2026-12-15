@@ -489,10 +489,12 @@ async def user_labels(account: Account, settings: Settings) -> list[dict[str, st
 async def message_body(session: AsyncSession, message: Message, account: Account, settings: Settings) -> Body:
     """The body as sent, downloaded on first open and kept encrypted."""
     if message.body_fetched_at is not None:
-        return Body(html=crypto.decrypt(message.body_html), text=crypto.decrypt(message.body_text))
+        return Body(html=crypto.decrypt(message.body_html), text=crypto.decrypt(message.body_text),
+                    authentication=message.authentication)
     client = client_for(account, settings)
     resource = await client.get_full(message.provider_id)
     body = await extract_body(resource, lambda attachment_id: client.get_attachment(message.provider_id, attachment_id))
+    message.authentication = body.authentication
     message.body_html = crypto.encrypt(body.html)
     message.body_text = crypto.encrypt(body.text)
     message.body_fetched_at = datetime.now(timezone.utc)

@@ -263,6 +263,8 @@ struct AskQA: Decodable, Hashable {
     let sourceIDs: [String]
     let sourceMeta: String
     let action: Action
+    var matchingIDs: [String]?
+    var evidence: [String: String]?
 }
 
 /// One question and its response; kept on-device only (A4 `AskTurn`).
@@ -276,6 +278,7 @@ struct AskTurn: Identifiable {
     let id = UUID()
     let question: String
     let response: Response
+    var notice: String?
 }
 
 // MARK: - Cleanup

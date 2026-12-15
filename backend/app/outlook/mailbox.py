@@ -11,6 +11,8 @@ from datetime import datetime
 from email.message import EmailMessage
 from typing import Any
 
+from ..mail_auth import authentication
+
 from ..common import gather, http_client, token_getter
 from ..config import Settings
 from ..gmail.parse import INLINE_IMAGE_BUDGET, Body, RowFields
@@ -189,7 +191,8 @@ class OutlookMailbox:
         headers: dict[str, str] = {}
         for header in data.get("internetMessageHeaders") or []:
             headers.setdefault(header["name"].lower(), header["value"])
-        return Body(html=html, text=text), headers
+        checks = authentication("outlook", ((h["name"], h["value"]) for h in (data.get("internetMessageHeaders") or [])))
+        return Body(html=html, text=text, authentication=checks), headers
 
     async def _inline_images(self, provider_id: str, html: str) -> str:
         budget = INLINE_IMAGE_BUDGET

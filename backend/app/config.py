@@ -93,6 +93,10 @@ class Settings(BaseSettings):
     ai_model_smart: str = "claude-sonnet-5-5"
     # "anthropic" or "fake" (APP_ENV=dev only): canned drafts for UI work before the key exists.
     ai_client: str = "anthropic"
+    ai_monthly_cents: int = Field(default=500, ge=0, le=500)
+    ai_push_enabled: bool = False
+    ask_ai_enabled: bool = True
+    ask_monthly_tokens: int = Field(default=1_000_000, ge=0)
 
     @property
     def is_dev(self) -> bool:

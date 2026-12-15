@@ -37,14 +37,15 @@ Status: v5, handoff-ready · Dec 7, 2026
 - Unified inbox for 3 personal accounts: Gmail, iCloud, Outlook.com
 - Inbox with account switcher, AI hero card, message list, swipe actions, long-press menu, multi-select
 - Message view with AI summary and suggested replies; compose and reply
+- On-device fraud warnings in the message reader, with sender authentication and phishing domain checks (C5.1)
 - Filter tray, Ask tab, Morning Drop, Cleanup (subscriptions, old promos, large mail), Settings with Appearance
-- Widget shelf on Inbox (in-app widgets, not Home Screen)
+- Widget shelf on Inbox and wide Mailbox and Ask widgets for the iPhone Home Screen
 - Day and night themes (System / Day / Night)
 - Push notifications for priority mail
 
 **Later (don't build yet)**
 - Later tab and Today tab screens beyond a basic version (section C2 describes them; no mockups yet)
-- Home Screen and Lock Screen widgets (WidgetKit)
+- Other Home Screen widgets and Lock Screen widgets (WidgetKit)
 - Promise Tracker, Money Radar, saved filters, iPad layout
 - Work/company Microsoft 365 or Google Workspace accounts (these need tenant admin consent and may break employer policy; keep them out)
 
@@ -158,7 +159,7 @@ Response contract to the app:
 | `Account` | id, provider (gmail/icloud/outlook), nickname (optional, user-set), email, colorToken, unreadCount, lastSyncAt, status (ok/needsReauth). Identity is the id, never the provider: two Gmail accounts coexist. Display name = nickname, else the provider name if it's the only one of its kind, else the email's local part ("dan.work"). The display name is what the switcher, row and message tags, filter chips, compose's From menu, Morning Drop and widgets show. **Settings → the account → Nickname** (Dec 10): an inline field in its own group (the whole 52 pt row is the field, `bodyStrong`, placeholder = the provider name, words capitalised, no autocorrect, a clear button while typing), with the note "Shown in the switcher, on every email and in widgets. Leave it empty to use “Gmail”." Return or leaving the field saves it (trimmed, up to 64 characters; unchanged = no request). Optimistic: the new name shows everywhere at once; if the backend refuses, the old name and the field's old text come back with "Couldn't rename the account". Replaces the earlier Name row + alert. |
 | `Folder` (server, not cached) | id (role name or Gmail label id), role (inbox/starred/snoozed/sent/drafts/archive/junk/trash, or none for a label), name, path, parentId, unread, total |
 | `FavoriteFolder` (device) | scope (all / account id), folder; shown on the switcher's first page |
-| `Message` | id, accountId, threadId, from (name, email), to, cc, subject, snippet, bodyPlain, bodyHTML, receivedAt, isRead, isPinned, snoozedUntil, hasAttachments, listUnsubscribe, classification (A3 JSON) |
+| `Message` | id, accountId, threadId, from (name, email), to, cc, subject, snippet, bodyPlain, bodyHTML, authentication (optional SPF, DKIM and DMARC results, C5.1), receivedAt, isRead, isPinned, snoozedUntil, hasAttachments, listUnsubscribe, classification (A3 JSON) |
 | `Sender` | email, displayName, messageCount, openRate, lastOpenedAt, lastRepliedAt, isVIP, rule (always category X / always archive / never suggest) |
 | `UserAction` | id, type, messageIds, inverse, createdAt, undoExpiresAt (drives Undo, C11 Toasts) |
 | `FilterState` | sort, dateRange, show[], accounts[], categories[] (C2.1) |
@@ -374,7 +375,7 @@ Show the original email with its HTML, fonts, images and colors intact. At rest 
 **Loading:** until the HTML has rendered and been fitted, a rounded placeholder (`card`, skeleton lines) sits where the email will be (it gets the same 16 inset and radius 10); the email then fades in over 150 ms. **Error** (body didn't download): inside the placeholder, "This email didn't load" (Bitter ExtraBold 16) and a "Try again" `primary` capsule.
 
 ### Ask (`05-ask-*.png`)
-Gap 14. 1) "Ask" `pageTitle` (page-title grid), with the line under it finishing the sentence: "your inbox anything, or just search", Bitter Bold 16 `muted`, 4 pt below (Dec 10, Dan; replaces the "Searches Gmail, iCloud and Outlook" subline). **Empty state** (nothing asked, nothing typed): one **"Things you can ask" card** (`card` `r30`, padding 16, gap 8; header `sparkles` 16 `link` + "Things you can ask" `cardTitle`) with four rows, one per Ask power, divided by `line` hairlines inset past the icon: icon 40 circle `soft`/`softInk` 18 · question 14 Bold `ink` + hint `caption` `muted` · trailing `arrow.up.left` 16 `muted`. Rows: registration date ("Finds the date inside a notice"), Amazon total ("Adds up receipts, after refunds"), package ("Tracks orders across accounts"), "uber receipts" ("Or type a few words to search"). Tapping a row fills the input (not sent) and the card fades out; it returns when the input is cleared. Until M7 the examples are fixed (TODO(spec): build from recent mail). With the keyboard up, the bottom fade shrinks to the input band (input height + 32) so it doesn't wash out the card. 2) Question bubble: trailing-aligned, max width 290, padding 14×18, `r24`, `ink` fill, `bg` text 16 SemiBold/22.4. 3) **Answer card**: `card` `r30`, padding 18, gap 12: `sparkles` 16 + "Answer from 1 email" 13 ExtraBold `link`; answer `titleM`; explanation 15 `muted` /22.5; **source chip** (`sunkenSoft` `r22`, padding 10×12, gap 12: Avatar 40, subject 14 ExtraBold 1 line + meta 13 `muted` "Gmail · Dec 2", `chevron.right` 18 `muted`); actions: PrimaryButton S 44 ("Remind me Jan 15"), OutlineButton 44 "Open email". 4) "Try asking" label (14 ExtraBold `muted`) + prompt buttons (min 44, `r22`, `card`, padding 10×16, leading text 14 Bold). 5) **Ask input** fixed 100 above the bottom (just above the bar): 56 capsule `card` with 2 pt `primary` border, padding 0×8/0×18, placeholder "Ask or search…" 16 (Dec 10), mic button 40 circle `soft`/`softInk`. **Collapse button** (Dec 10, Dan): while the input is focused, a 56 circle (`card`, 1.5 `line`, `chevron.down` 18 `ink`) sits left of the input, 8 apart; tap puts the keyboard away and the bottom bar returns, so you can switch tabs or just read. It scales in from 0.6 with a fade and leaves the same way (`standard`). VoiceOver: "Hide keyboard". Tapping empty space or scrolling still dismisses too. 6) BottomBar, Ask active. Bottom fade 190.
+Gap 14. 1) "Ask" `pageTitle` (page-title grid), with the line under it finishing the sentence: "your inbox anything, or just search", Bitter Bold 16 `muted`, 4 pt below (Dec 10, Dan; replaces the "Searches Gmail, iCloud and Outlook" subline). **Empty state** (nothing asked, nothing typed): one **"Things you can ask" card** (`card` `r30`, padding 16, gap 8; header `sparkles` 16 `link` + "Things you can ask" `cardTitle`) with four rows, one per Ask power, divided by `line` hairlines inset past the icon: icon 40 circle `soft`/`softInk` 18 · question 14 Bold `ink` + hint `caption` `muted` · trailing `arrow.up.left` 16 `muted`. Rows: registration date ("Finds the date inside a notice"), Amazon total ("Adds up receipts, after refunds"), package ("Tracks orders across accounts"), "uber receipts" ("Or type a few words to search"). Tapping a row fills the input (not sent) and the card fades out; it returns when the input is cleared. Until M7 the examples are fixed (TODO(spec): build from recent mail). With the keyboard up, the bottom fade shrinks to the input band (input height + 32) so it doesn't wash out the card. 2) Question bubble: trailing-aligned, max width 290, padding 14×18, `r24`, `ink` fill, `bg` text 16 SemiBold/22.4. 3) **Answer card**: `card` `r30`, padding 18, gap 12: `sparkles` 16 + "Answer from 1 email" 13 ExtraBold `link`; answer `titleM`; explanation 15 `muted` /22.5; **source chip** (`sunkenSoft` `r22`, padding 10×12, gap 12: Avatar 40, subject 14 ExtraBold 1 line + meta 13 `muted` "Gmail · Dec 2", `chevron.right` 18 `muted`); actions: PrimaryButton S 44 ("Remind me Jan 15"), OutlineButton 44 "Open email". 4) "Try asking" label (14 ExtraBold `muted`) + prompt buttons (min 44, `r22`, `card`, padding 10×16, leading text 14 Bold). 5) **Ask input** fixed 100 above the bottom (just above the bar): 56 capsule `card` with 2 pt `primary` border, padding 0×8/0×18, placeholder "Ask or search…" 16 (Dec 10), mic button 40 circle `soft`/`softInk`. With nonblank input, the mic moves to the left inside the capsule and a 40 pt `primary` circle with an `arrow.up` in `onPrimary` appears at the right. Each has a 44 pt hit area. The completion menu sits 8 pt above the input with `card` fill, `r22` corners, a `line` hairline and up to four rows (C9). **Collapse button** (Dec 10, Dan): while the input is focused, a 56 circle (`card`, 1.5 `line`, `chevron.down` 18 `ink`) sits left of the input, 8 apart; tap puts the keyboard away and the bottom bar returns, so you can switch tabs or just read. It scales in from 0.6 with a fade and leaves the same way (`standard`). VoiceOver: "Hide keyboard". Tapping empty space or scrolling still dismisses too. 6) BottomBar, Ask active. Bottom fade 190.
 
 ### Morning Drop (`06-morning-drop-*.png`)
 Full screen, no tab bar. Padding top (safe area + 8) / 20 sides / 32 bottom, gap 16. 1) Header: close IconButton (`xmark`), centered "Morning Drop" `section`, counter capsule 44 high `card` "1 of 5" 14 ExtraBold. 2) Progress: 8 high capsule `sunken`, `primary` fill = done ÷ total. 3) **Card stack** (fills remaining space): two cards peek behind (inset 12 and 24 from the sides, offset 16 and 32 down, `stack1`/`stack2`, `r36`). Top card: `card`, 1.5 `line`, `r36`, padding 22, gap 14: Avatar 44 + sender `bodyStrong` + "Gmail · 6:02 AM" `caption` `muted`; subject `titleS`; summary `bodyL` (1.55); **Suggestion box** pinned to the card bottom: `soft` `r24`, padding 14×16, gap 6, `softInk`: `sparkles` + "Suggested: Archive" 15 ExtraBold; reason 14/19.6. 4) **Action row**: 4 equal columns, gap 8, 8 above: circle 64, `card` + 1.5 `line` (suggested: `primary` fill, `onPrimary` icon), arrow icon 24; label under (gap 6) 13 ExtraBold: Archive, Snooze, Reply, Keep. **Done state** (replaces 3–4, centered, gap 18): 104 circle `primary` + `checkmark` 52; "All clear" `displayXL`; "5 emails in 1:48" 17 SemiBold `muted`; 4 tally tiles (grid gap 8, `card` `r24`, padding 14×4: number `titleS`, label 13 Bold `muted`: Archived, Kept, Snoozed, Replied); streak capsule `soft` padding 8×16 15 ExtraBold "6-day streak"; PrimaryButton L "Back to inbox". (The mockup's "Run it again" link is prototype-only; don't build it.)
@@ -580,7 +581,7 @@ When a message the AI rates **priority = urgent** arrives:
 | Stale (sync > 15 min old) | Small "Updated 20 min ago" line; tap refreshes |
 | Error (account disconnected) | "Gmail needs you to sign in again" + Reconnect button |
 
-*Later:* the same widget definitions can power iOS Home Screen / Lock Screen widgets via WidgetKit.
+Mailbox and the Ask shortcut also ship as medium WidgetKit widgets.
 
 ---
 
@@ -594,7 +595,8 @@ When a message the AI rates **priority = urgent** arrives:
 
 | Widget | What it draws |
 |---|---|
-| **Inbox mix** (wide) | A ring chart of the last 30 calendar days of cached inbox mail for the selected accounts, excluding snoozed mail. The center shows total messages. Show the three largest categories, then the remaining messages combined. Unclassified mail uses mailing list and attachment metadata, otherwise Unsorted. Tap for the full breakdown and expand a group to open its messages. |
+| **Mailbox** (wide, oat chai) | The unread inbox count for the selected accounts, excluding snoozed mail. Raise the flag and stack envelopes at 1, 2, 3, 5, 8, 13, 21, 34 and 55 unread. Keep the front envelope seated on the lip. New letters slide up behind it and pack closer together as they fill the arch. Keep counting past the last envelope. At zero lower the flag, clear the opening and show “All read”. Tap for unread mail. The Home Screen shows all accounts using only the last count shared by the app. |
+| **Inbox mix** (wide) | A ring chart of the last 30 calendar days of cached inbox mail for the selected accounts, excluding snoozed mail. The center shows total messages. Show the three largest categories, then the remaining messages combined. Use the backend category first, including explicit Other. For unclassified mail, try the subject then the snippet for receipts, bills, promos or newsletters in that order. Fall back to Mailing lists, People (same sender rules as A line from a letter), With files, then Unsorted. These hints are local to the report. Rank by count, then name for ties. Tap for the full breakdown and expand a group to open its messages. |
 | **Top senders** (wide) | Rank sender addresses over the same 30 days. Show the leading three with avatars, counts and proportional bars. Tap for all senders and their messages. |
 | **Recent files** (square) | The newest inbox email with an attachment in those 30 days. Tap for every matching message, newest first. |
 | **New since you looked** | "New", the count in `displayXL` (or "Nothing new" `section`), then "since 9:14 AM" / "since yesterday" / "since Monday" (`caption`), and up to 3 newest distinct senders as 28 pt overlapping avatars with a 2 pt ring in the card's color. "Looked" = the last time the app went to the background (`Prefs.lastLooked`); never looked = since midnight ("today"). |
@@ -723,6 +725,24 @@ Entry points: tap an avatar, or long-press → Select.
 | Long press body text | Native text selection inside the web view. |
 | Long press an attachment | Quick Look preview + Save / Share. TODO(spec): attachments arrive with M3. |
 | VoiceOver | Pill reads "Outdoor Supply Co., Winter layers, 30% off for 48 hours" with the hint "Double-tap for details."; bar buttons are Archive, Delete, Reply, More; the email's own content stays accessible inside the web view. |
+
+### C5.1. Likely fraud warning
+
+**What the reader sees.** When a check flags the open message, show **Likely fraud** with one specific reason, such as “Pressures you to send money now.” Place the native banner below the header and above the sender’s content. Keep it visible in full-screen reading. On a swipe to another message, discard the previous warning and ignore late results for that message. The warning leaves the message, actions and link behavior unchanged. An unflagged message can still be fraudulent.
+
+**Appearance.** Use `DS.Color.swipeDelete` with `onSwipeDelete` foreground, `DS.Radius.r22` continuous corners and the `exclamationmark.shield.fill` symbol at `DS.Icon.buttonIcon`. Use `cardTitle` and `caption` with `DS.Space.tight` between them. Use `DS.Space.inner` for the icon gap and vertical padding, and `DS.Space.screenH` for horizontal padding. Keep the reason on one line where it fits and wrap rather than truncate at larger text sizes. VoiceOver reads the title and reason together.
+
+**When checks run.** On open, the iPhone checks the sender name, From address, subject and snippet. Once WebKit renders the body, the reader reassesses the message using visible text, resolved links, password fields and any cached authentication results. The first matching rule supplies the reason. If no rule fires, the reader checks domain reputation. These checks run without an AI call.
+
+| Evidence | How the reader uses it |
+|---|---|
+| Sender identity | Compare recognizable company and support names with known company domains and their subdomains. Check for lookalike letters, substituted digits and misleading domain suffixes. A company can use several addresses. A familiar From address alone cannot establish identity. |
+| Scam tactics | Look for English phrases that pressure the reader to transfer funds or buy gift cards, request passwords or codes, change payment details, demand fees to release winnings, or request remote access for a refund. Urgency alone does not trigger the banner. |
+| Deceptive links | Compare displayed and resolved hosts, inspect explicit redirect destinations, and check for misleading password resets, lookalike sites and disguised hosts. Long links alone are insufficient. The scanner does not follow links or inspect attachments. |
+| Sender authentication | The backend reads the receiving provider’s `Authentication-Results` trace when fetching a Gmail, Outlook or iCloud body. A sensitive request with DMARC failure triggers a warning. Under pressure, a sensitive request also triggers one if both SPF and DKIM fail and DMARC has no pass. A lone SPF failure is insufficient. A pass never overrides other evidence. |
+| Domain reputation | Compare exact sender, link and redirect hostnames against the locally cached PhishDestroy DNS-active list. A match can trigger a warning on its own. The device downloads the public list in bulk without sending message content or queried domains. |
+
+**Coverage and offline behavior.** The backend caches provider-reported outcomes alongside the body. It does not independently verify signatures. Missing or unrecognized results and older cached bodies without results count as unknown. The reader examines up to 32,000 characters of rendered text and 100 web links, with up to three explicit redirects per link. On use, refresh the domain list after 24 hours and retry failed downloads after one hour. With no list or one at least seven days old, skip reputation checks and continue with available local evidence. See [backend setup, data source and tests](../backend/README.md#message-fraud-checks).
 
 ---
 
@@ -885,11 +905,15 @@ Transitions use the standard spring (response 0.32, dampingFraction 0.86), inter
 
 ## C9. Ask your inbox (the Ask tab)
 
+**Ask your inbox on the Home Screen** (medium). A field labeled “Ask or search…” opens the Ask tab and focuses its input. All typing happens inside the app. The widget contains no mail or question history.
+
 Search and question-answering in one place, across Gmail, iCloud and Outlook at once.
 
 | Part | Behavior |
 |---|---|
-| **Input** | Pill at the bottom of the screen, just above the tab bar (thumb zone), with a mic button for voice. Tapping the Ask tab focuses it immediately; a collapse button (`chevron.down`) beside it puts the keyboard away and brings the bar back. |
+| **Input** | The empty field shows a mic on the right. With nonblank text the mic moves left and a submit arrow appears on the right. The arrow and keyboard Search or Send key submit the same text. While a request is pending, prevent duplicate submission. The mic currently points to keyboard dictation. The separate collapse button dismisses the keyboard and suggestions. |
+| **Autocomplete** | After a 150 ms pause with 2–100 characters, offer up to four local suggestions. Reuse the positions of up to 500 newest eligible inbox messages. Match sender names, addresses and subjects without loading bodies, calling an API or invoking AI. Use question words, punctuation and follow-up context to recognize questions. Question suggestions fill the field for review. |
+| **Search suggestions** | For “apple”, offer a matching sender with the address shown, a subject filter if relevant, regular inbox search and an editable question about the sender when available. Sender and subject selections immediately list matches across the full local inbox with current filters and sort order. Sender selections match the exact address. Regular search uses the usual ranked search path with cloud AI disabled. |
 | **Two kinds of query, one box** | Keywords ("priya databricks") return a ranked email list. Questions ("When does my car registration expire?") return an **answer card**. The app decides; a "Show all matching emails" link is always under the answer. |
 | **Answer card** | Big direct answer (Archivo Black), one-line explanation, and the **source email chip** it came from (tap to open). Every answer cites at least one email; if it can't, it says "I couldn't find that in your mail" and shows the closest matches instead. Never a guess. |
 | **Action button** | Each answer offers the obvious next step: "Remind me Jan 15", "See all 9 orders", "Reply: Thursday works". Replies open a draft; nothing sends on its own. |
@@ -897,7 +921,7 @@ Search and question-answering in one place, across Gmail, iCloud and Outlook at 
 | **Try asking** | Empty screen: the "Things you can ask" card (B5 Ask). After an answer: suggestion chips under it, built from your recent mail (bills, trips, packages, people you're waiting on). |
 | **Follow-ups** | Ask a follow-up and it keeps context ("and October?"). Thread clears when you leave the tab or tap Clear. |
 | **Filter button** | Still works here: narrows what Ask searches (e.g. only Outlook, only this month). |
-| **Privacy** | Questions run against your own synced mail through your backend; history is kept on-device and can be cleared in Settings. |
+| **Privacy** | Questions run against your own synced mail through your backend. Ask for consent before sending questions and excerpts to Anthropic. Settings → AI sorting → Claude for Ask changes that choice. History stays on-device and can be cleared in Settings. |
 | **States** | Thinking (answer card shows a shimmering skeleton within 100 ms), answered, no answer found, partial answer ("Found 2 of 3 receipts"), offline ("Ask needs a connection; searching downloaded mail instead"). |
 
 ## C10. Morning Drop
@@ -1050,7 +1074,7 @@ The app should feel instant. Every tap shows feedback within 100 ms and a full r
 | Default widgets on first launch | Page 1: **Needs you (wide)**. Page 2: **Unread by account** + **Bills due** (2 squares). |
 | Priority takeover for VIPs | Only when the AI also marks the message `needs_action ≠ none`. |
 | Message paging gesture | Swipe on the **header area only** (subject + sender), so wide HTML emails can still scroll sideways. |
-| Home Screen widgets | Later (after v1). |
+| Home Screen widgets | Mailbox and Ask your inbox. |
 | Minimum iOS | iOS 26 (Foundation Models + current SwiftUI scroll APIs). Build with the current Xcode SDK. |
 | Architecture pattern | SwiftUI + `@Observable` view models + SwiftData + one `APIClient`. No third-party UI libraries. |
 | Backend language | Python 3.12, FastAPI, SQLAlchemy, Postgres, a worker process for sync/IDLE/classification. |
@@ -1091,7 +1115,11 @@ Stop after each milestone for Dan to review on a real iPhone in both themes.
   7. `pip install -r requirements.txt`, `alembic upgrade head`, restart the API and worker. Allow outbound HTTPS to `api.push.apple.com` and `api.sandbox.push.apple.com`.
   8. Check on a real iPhone: the three lock-screen alerts, both long-press previews, and an action from the lock screen.
 
-## D4. Build status (updated Dec 13, 2026)
+## D4. Build status (updated Dec 14, 2026)
+
+**On-device rewrites and scans (Dec 14).** A3's "quick rewrite: on-device first, backend fallback" is built: the Shorter, Warmer and Formal chips (C7 state 6) rewrite a draft of up to 2,000 characters with Apple's on-device model (`OnDeviceWriter`, Foundation Models), when Apple Intelligence is on and NaturalLanguage finds the draft in a supported language. Any failure or an empty answer falls back to `/v1/compose/draft`. The model is prewarmed when a draft lands. Full drafts stay on Claude. Scanned documents become a PDF off the main thread, about 200 dpi JPEG pages instead of raw camera bitmaps. `Tests/OnDevice/check.sh` runs a real rewrite on a Mac with Apple Intelligence. On the iPhone: tap Shorter in flight mode (should still work) and attach a 3-page scan (should be a few MB at most).
+
+**Fraud warnings (Dec 14).** C5.1 is implemented. The simulator build and automated checks passed. On a real iPhone, compare a synthetic urgent transfer request with a routine receipt, page between them, and check that only the flagged message keeps its warning in full-screen reading. Verify Day, Night, large text and VoiceOver. Check authentication coverage on newly fetched Gmail, Outlook and iCloud messages and reopen cached mail offline.
 
 **Where we are:** M0–M3 are done and the app runs on Dan's real Gmail through the backend (`backend/`, see its README). On Dec 9 we paused before M4 for a UX and logic pass: the mailbox switcher became a full mailbox and folder navigator (multi-account, folders, labels, favorites), and the whole app got a speed pass (C11 "Speed rules"). Mock data (`Resources/MockData.json`) feeds SwiftUI previews and the Components screen only. No AI calls yet. Verified on the iPhone 17 and 18 Pro Max simulators (iOS 27.2): Day and Night against the fake Gmail, Day against real Gmail; not yet reviewed on a real iPhone.
 

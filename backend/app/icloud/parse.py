@@ -9,6 +9,8 @@ from email.message import Message as MIMEMessage
 from email.parser import BytesParser
 from email.policy import compat32
 
+from ..mail_auth import authentication
+
 from ..gmail.parse import INLINE_IMAGE_BUDGET, Body, RowFields, _decode_words, address, address_list
 
 SNIPPET_LENGTH = 200
@@ -126,4 +128,5 @@ def body(raw: bytes) -> tuple[Body, dict[str, str]]:
     headers: dict[str, str] = {}
     for name, value in message.items():
         headers.setdefault(name.lower(), str(value))
-    return Body(html=html, text=text), headers
+    checks = authentication("icloud", ((name, str(value)) for name, value in message.items()))
+    return Body(html=html, text=text, authentication=checks), headers

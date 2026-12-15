@@ -112,6 +112,7 @@ final class CachedMessage {
     /// MessageDTO as JSON.
     var payload: Data
     var bodyFetched: Bool
+    var bodyAuthentication: Data?
     var bodyHTML: String?
     var bodyText: String?
 

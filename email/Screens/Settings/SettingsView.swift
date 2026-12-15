@@ -149,6 +149,7 @@ struct SettingsDetailView: View {
 
     @AppStorage(Prefs.swipeLeft) private var swipeLeft = SwipeAction.defaultLeft
     @AppStorage(Prefs.swipeRight) private var swipeRight = SwipeAction.defaultRight
+    @AppStorage(Prefs.cloudAsk) private var cloudAsk: Bool?
     @AppStorage(Prefs.swipeLeftShort) private var swipeLeftShort = SwipeAction.defaultLeftShort
     @AppStorage(Prefs.swipeLeftShort2) private var swipeLeftShort2 = SwipeAction.defaultLeftShort2
     @AppStorage(Prefs.swipeRightShort) private var swipeRightShort = SwipeAction.defaultRightShort
@@ -228,6 +229,9 @@ struct SettingsDetailView: View {
         case .aiSorting:
             chipGroup("AI sorting", [true, false], selection: $aiSorting) { $0 ? "On" : "Off" }
             note("When off, the Inbox card shows unread counts and Morning Drop is hidden. Nothing else changes.")
+            chipGroup("Claude for Ask", [true, false],
+                      selection: Binding(get: { cloudAsk ?? false }, set: { cloudAsk = $0 })) { $0 ? "On" : "Off" }
+            note("When on, Paper Mail may send your questions and relevant email excerpts to Anthropic. Keyword searches stay out of Claude.")
         case .morningDrop:
             chipGroup("Nudge me at", DropNudge.allCases, selection: $dropNudge, title: \.title)
             SettingsGroup(label: "This week") {

@@ -343,6 +343,7 @@ enum Prefs {
     static let seenWidgets = "seenWidgets"
     static let notifications = "notifications"
     static let aiSorting = "aiSorting"
+    static let cloudAsk = "cloudAsk"
     static let dropNudge = "dropNudge"
     static let swipeLeft = "swipeLeft"
     static let swipeRight = "swipeRight"
